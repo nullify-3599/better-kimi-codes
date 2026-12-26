@@ -1,0 +1,29 @@
+{
+  "name": "preview-plus",
+  "version": "1.2.0",
+  "description": "增强预览：在 Kimi Code 会话中点击文件路径，直接调用 Kimi Code 原生文件预览打开；Office 文件本地转 PDF 后交给原生预览。",
+  "keywords": ["preview", "file", "native", "panel"],
+  "license": "MIT",
+  "interface": {
+    "displayName": "增强预览",
+    "shortDescription": "会话内点击文件路径 → 调用 Kimi Code 原生文件预览打开",
+    "longDescription": "在 Kimi Code 桌面端增强文件预览：点击会话中的行内代码路径、本地文件链接、文件卡片或文件提及，自动解析路径并调用 Kimi Code 自带的原生文件预览面板打开（与文件树、diff 使用同一套预览，支持代码高亮、Markdown、图片、PDF、CSV 等客户端原生格式）。对原生不支持的 Office 文件（docx/xlsx/pptx 等），本地服务通过 Microsoft Office COM 或 LibreOffice headless 转换为 PDF 后交给原生 PDF 预览，转换结果缓存在本机。本地服务只监听 127.0.0.1:18933，不自行渲染预览。",
+    "developerName": "local"
+  },
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "matcher": "",
+      "command": "node ./hooks/ensure-bridge.mjs",
+      "timeout": 15
+    },
+    {
+      "event": "UserPromptSubmit",
+      "matcher": "",
+      "command": "node ./hooks/ensure-bridge.mjs",
+      "timeout": 15
+    }
+  ],
+  "commands": ["./commands/preview-plus.md"],
+  "skills": ["./skills/preview-plus"]
+}

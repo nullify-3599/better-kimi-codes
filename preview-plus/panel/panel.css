@@ -1,0 +1,53 @@
+/* Kimi Code 增强预览：只增强点击识别，预览使用 Kimi Code 原生文件预览 */
+.pvpp-file-hint {
+  cursor: pointer !important;
+  text-decoration: underline dotted !important;
+  text-underline-offset: 3px !important;
+}
+
+#pvpp-toast {
+  position: fixed; left: 50%; top: 22px; transform: translate(-50%, -12px);
+  z-index: 2147483000; max-width: min(560px, 80vw);
+  padding: 8px 14px; border-radius: 9px;
+  background: rgba(28, 28, 30, 0.94); color: #fff; font-size: 12.5px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
+  opacity: 0; pointer-events: none; transition: opacity 140ms ease, transform 140ms ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+#pvpp-toast.show { opacity: 1; transform: translate(-50%, 0); }
+#pvpp-toast.error { background: rgba(190, 36, 48, 0.96); }
+
+#pvpp-pick {
+  position: fixed; z-index: 2147483000;
+  min-width: 240px; max-width: min(460px, 80vw); max-height: 320px; overflow-y: auto;
+  padding: 6px; border-radius: 10px;
+  background: #ffffff; color: rgba(0, 0, 0, 0.86);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+}
+html[data-color-scheme="dark"] #pvpp-pick {
+  background: #2b2b2e; color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-color-scheme="system"] #pvpp-pick,
+  html:not([data-color-scheme]) #pvpp-pick {
+    background: #2b2b2e; color: rgba(255, 255, 255, 0.88);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+}
+.pvpp-pick-head { padding: 4px 8px 6px; font-size: 11px; opacity: 0.55; }
+.pvpp-pick-item {
+  all: unset; box-sizing: border-box; cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px; width: 100%;
+  padding: 6px 8px; border-radius: 7px;
+}
+.pvpp-pick-item:hover { background: rgba(128, 128, 128, 0.16); }
+.pvpp-pick-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvpp-pick-path {
+  font-size: 10.5px; opacity: 0.6;
+  font-family: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

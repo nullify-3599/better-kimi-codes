@@ -1,0 +1,29 @@
+---
+name: workbuddy-links
+description: WorkBuddy（国内/国际）与 Trae 国内模型链路；桌面端右侧「WorkBuddy / Trae」面板用于扫码登录、切换账号与模型开关，显示各账号剩余积分与免费模型额度状态。
+---
+
+# WorkBuddy / Trae 链路
+
+本地桥把三路模型接入 Kimi Code：
+
+- `workbuddy-cn` — WorkBuddy 国内
+- `workbuddy-global` — WorkBuddy 国际
+- `trae-cn` — Trae 国内
+
+设置面板：Kimi Code 桌面端窗口右侧「WorkBuddy / Trae」停靠面板（可折叠为右缘把手）
+
+状态命令：
+
+```sh
+node "$HOME/.kimi-code/plugins/managed/workbuddy-links/bridge/status.mjs"
+```
+
+约定：
+
+- 登录由用户在右侧面板中手动完成（WorkBuddy 扫码；Trae 用「浏览器登录 / 无痕登录」走浏览器 OAuth，或在 IDE 登录后点「检测登录」采集 IDE 登录态）。
+- 切换账号用面板中的账号下拉框。Trae 的「浏览器登录 / 无痕登录」账号由桥自己完成 OAuth 授权并各自持有独立合成设备（`credentials/trae/devices.json` 中 `identitySource: "oauth"`），多个账号可同时有效；添加另一个账号用「无痕登录」在无痕窗口登录。同一个账号不要同时在 Trae IDE 登录（上游同一账号单会话，会互踢）。IDE「检测登录」来源的账号只在 IDE 当前登录的账号有效：IDE 换号后旧账号标红「登录失效」并显示上次成功读数，需在 IDE 重新登录后点「检测登录」，或改用浏览器/无痕登录建立独立会话。已失效账号不能切为当前计费账号。
+- 输入框旁（模型按钮左侧）的账号胶囊可为当前对话单独绑定账号，选其它平台账号时会先持久化切换当前会话模型（`POST /sessions/<id>/profile`），成功后再写入会话绑定；新会话无 session id 时绑定写入 `state.json.pendingAccounts`，首条请求继承。（按 `prompt_cache_key` 会话 id 存于 `state.json.sessions[sessionId].accounts`，下拉按 WorkBuddy 国内/国际、Trae 国内分组，含「跟随默认」）；侧栏当前账号只是全局默认，切换它不影响已绑定会话，正在跑任务的会话保持原账号。绑定账号失效时该会话请求返回 409 并提示重选。
+- 积分进入 Kimi Code 后自动拉取（面板收起也会拉，三个平台都会刷新）；桥启动后每天自动签到（`state.json.checkin` 记录结果），面板顶部勾选图标可手动检查，账号行绿/红点表示今日签到成功/失败。
+- 面板显示当前账号的剩余积分（约 60 秒缓存，点「刷新」可强制重读）；读取遇到 401 会先尝试续期一次，仍失败则账号标记「登录失效」，说明登录/刷新令牌均已失效，需要在对应客户端重新登录。失效账号显示最后一次成功读到的积分（`credentials/trae/last-credits.json`，界面标注「上次读数」）。免费模型（倍率 0）的额度按账号记录（`freeQuota[provider][accountId][modelId]`）：某账号任一免费模型额度用完时，该账号在当前账号行和账号下拉标「免额用尽」，模型行按当前选中账号显示免费额度使用率/「免费额度已用完」并提示重置时间；额度耗尽既可能体现在响应的 `usage.quota=100%`，也可能表现为上游错误（如 WorkBuddy 的 `429 / code 6004 usage exceeds frequency limit … reset at … UTC+8`），两者都会按账号记录并解析重置时间。切换账号不清除其它账号的记录，重新登录该账号才清空它的记录。
+- 不要在未得到用户确认时自动登录或删除账号。

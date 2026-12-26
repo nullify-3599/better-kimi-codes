@@ -1,0 +1,6 @@
+{
+  "displayName": "WorkBuddy / Trae Links",
+  "shortDescription": "WorkBuddy (CN/Global) + Trae (CN) · right-side dock panel (credits / free quota)",
+  "longDescription": "The local bridge listens only on 127.0.0.1:18931 and only forwards model requests; tool calls and context stay in Kimi Code. The desktop right-side dock panel “WorkBuddy / Trae” handles QR sign-in for WorkBuddy CN/Global, Trae CN login detection, account switching, token and catalog refresh, model toggles, and syncing models to config.toml. It also shows each account's remaining credits and free-model quota usage, flagging a free model as “free quota exhausted” when it runs out. Local API bases: http://127.0.0.1:18931/workbuddy-cn/v1, http://127.0.0.1:18931/workbuddy-global/v1, http://127.0.0.1:18931/trae-cn/v1. The SessionStart hook starts the bridge after a Kimi Code restart; /workbuddy-links prints the status.",
+  "developerName": "local"
+}

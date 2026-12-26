@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# local state / credentials / logs / caches
+state.json
+active.json
+credentials/
+backups/
+cache/
+*.log
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.tmp
