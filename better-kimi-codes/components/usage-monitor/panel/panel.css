@@ -1,0 +1,230 @@
+/* Kimi Code 用量监控：左侧侧栏总用量面板 + 会话顶部工具栏「本会话」弹层 */
+aside.side > .col > #umon-panel-host { position: relative; }
+aside.side > .col:has(> #umon-panel-host) .side-footer::before { opacity: 0; }
+
+#umon-panel-host,
+#umon-session-popover {
+  --umon-text: rgba(0, 0, 0, 0.84);
+  --umon-text-2: rgba(0, 0, 0, 0.56);
+  --umon-text-3: rgba(0, 0, 0, 0.42);
+  --umon-fill-1: rgba(0, 0, 0, 0.04);
+  --umon-fill-2: rgba(0, 0, 0, 0.07);
+  --umon-track: rgba(0, 0, 0, 0.08);
+  --umon-accent: #167ff7;
+  --umon-green: #16c456;
+  --umon-orange: #ff9500;
+  --umon-danger: #ff3849;
+  --umon-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html[data-color-scheme="dark"] #umon-panel-host,
+html[data-color-scheme="dark"] #umon-session-popover {
+  --umon-text: rgba(255, 255, 255, 0.84);
+  --umon-text-2: rgba(255, 255, 255, 0.56);
+  --umon-text-3: rgba(255, 255, 255, 0.42);
+  --umon-fill-1: rgba(255, 255, 255, 0.05);
+  --umon-fill-2: rgba(255, 255, 255, 0.1);
+  --umon-track: rgba(255, 255, 255, 0.12);
+  --umon-accent: #1a88ff;
+  --umon-orange: #ff9f0a;
+  --umon-danger: #ff4756;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-color-scheme="system"] #umon-panel-host,
+  html:not([data-color-scheme]) #umon-panel-host,
+  html[data-color-scheme="system"] #umon-session-popover,
+  html:not([data-color-scheme]) #umon-session-popover {
+    --umon-text: rgba(255, 255, 255, 0.84);
+    --umon-text-2: rgba(255, 255, 255, 0.56);
+    --umon-text-3: rgba(255, 255, 255, 0.42);
+    --umon-fill-1: rgba(255, 255, 255, 0.05);
+    --umon-fill-2: rgba(255, 255, 255, 0.1);
+    --umon-track: rgba(255, 255, 255, 0.12);
+    --umon-accent: #1a88ff;
+    --umon-orange: #ff9f0a;
+    --umon-danger: #ff4756;
+  }
+}
+
+#umon-panel-host {
+  margin: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--umon-fill-1);
+  color: var(--umon-text-2);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+  container-type: inline-size;
+  transition: background-color 150ms ease;
+}
+
+#umon-panel-host * { box-sizing: border-box; }
+
+/* 顶部工具栏切换按钮：与 Kimi Code 原生图标按钮同风格 */
+#umon-ch-toggle {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-button-sm, 28px);
+  height: var(--icon-button-sm, 28px);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--color-text-muted, rgba(0, 0, 0, 0.6));
+  -webkit-app-region: no-drag;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#umon-ch-toggle:hover {
+  background: var(--color-hover, rgba(0, 0, 0, 0.04));
+  color: var(--color-text, rgba(0, 0, 0, 0.84));
+}
+#umon-ch-toggle.umon-open {
+  background: var(--color-well, rgba(0, 0, 0, 0.05));
+  color: var(--color-text, rgba(0, 0, 0, 0.84));
+}
+#umon-ch-toggle svg {
+  display: block;
+  width: var(--p-ic-md, 16px);
+  height: var(--p-ic-md, 16px);
+}
+
+/* 本会话用量弹层 */
+#umon-session-popover {
+  position: fixed;
+  z-index: 2147483000;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-line, var(--umon-track));
+  background: var(--color-sidebar-bg, var(--color-bg, #ffffff));
+  color: var(--umon-text-2);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  user-select: none;
+  -webkit-user-select: none;
+  box-sizing: border-box;
+}
+#umon-session-popover * { box-sizing: border-box; }
+.umon-sp-close {
+  margin-left: auto;
+  cursor: pointer;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--umon-text-3);
+  font-size: 14px;
+  line-height: 1;
+}
+.umon-sp-close:hover { background: var(--umon-fill-2); color: var(--umon-text-2); }
+.umon-sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; }
+.umon-sp-ctxbar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--umon-track);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.umon-sp-ctxbar > i { display: block; height: 100%; border-radius: 2px; transition: width 0.3s ease; }
+
+.umon-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.umon-title {
+  font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--umon-text-3); white-space: nowrap;
+}
+.umon-icon-btn {
+  all: unset; box-sizing: border-box; cursor: pointer; flex: none;
+  width: 20px; height: 20px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--umon-text-3); font-size: 12px; line-height: 1;
+}
+.umon-icon-btn:hover { background: var(--umon-fill-2); color: var(--umon-text-2); }
+.umon-section-title {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--umon-text-2); margin: 10px 0 6px;
+}
+.umon-head + .umon-section-title { margin-top: 6px; }
+.umon-total-big {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 2px 0;
+}
+.umon-total-label { font-size: 11px; color: var(--umon-text-2); white-space: nowrap; }
+.umon-total-val {
+  font-family: var(--umon-mono); font-size: 20px; font-weight: 700; color: var(--umon-text);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap;
+}
+.umon-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.umon-tile { background: var(--umon-fill-2); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.umon-tile-label {
+  font-size: 10.5px; color: var(--umon-text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.umon-tile-val {
+  font-family: var(--umon-mono); font-size: 13px; font-weight: 600; color: var(--umon-text);
+  font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 1px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.umon-line {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px;
+  font-size: 11px; color: var(--umon-text-2); margin-top: 8px; font-variant-numeric: tabular-nums;
+}
+.umon-bars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: 6px; }
+.umon-bars > span {
+  flex: 1; min-height: 2px; border-radius: 2px 2px 0 0;
+  background: color-mix(in srgb, var(--umon-accent) 38%, transparent);
+}
+.umon-bars > span.today { background: var(--umon-accent); }
+.umon-offline { color: var(--umon-text-3); font-size: 11.5px; padding: 4px 0 2px; line-height: 1.6; }
+.umon-offline code { font-family: var(--umon-mono); font-size: 11px; }
+
+/* ---------- 去 AI 味：统一字号、扁平卡片、SVG 图标、统一弹层阴影 ---------- */
+#umon-panel-host, #umon-session-popover { font-size: var(--bkc-fs-sm); }
+#umon-session-popover {
+  border-radius: var(--bkc-radius); border: 1px solid var(--bkc-line); box-shadow: var(--bkc-pop-shadow);
+  background: var(--color-sidebar-bg, var(--bkc-surface));
+}
+#umon-panel-host .umon-head, #umon-session-popover .umon-head { display: flex; align-items: center; }
+#umon-panel-host .umon-title, #umon-session-popover .umon-title {
+  font-size: var(--bkc-fs-md); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--bkc-text);
+}
+#umon-panel-host .umon-icon-btn {
+  margin-left: auto; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 6px; color: var(--bkc-text-3); background: transparent; border: none; box-shadow: none;
+}
+#umon-panel-host .umon-icon-btn:hover { background: var(--bkc-fill-2); color: var(--bkc-text); }
+#umon-panel-host .umon-icon-btn svg, #umon-session-popover .umon-sp-close svg { display: block; }
+#umon-session-popover .umon-sp-close {
+  margin-left: auto; width: 24px; height: 24px; border-radius: 6px; font-size: inherit;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--bkc-text-3); cursor: pointer;
+}
+#umon-session-popover .umon-sp-close:hover { background: var(--bkc-fill-2); color: var(--bkc-text); }
+#umon-panel-host .umon-section-title {
+  font-size: var(--bkc-fs-xs); font-weight: 500; color: var(--bkc-text-3); letter-spacing: 0;
+}
+#umon-panel-host .umon-total-label, #umon-session-popover .umon-total-label { font-size: var(--bkc-fs-xs); color: var(--bkc-text-3); }
+#umon-panel-host .umon-total-val, #umon-session-popover .umon-total-val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#umon-panel-host .umon-tile, #umon-session-popover .umon-tile {
+  background: var(--bkc-fill-1); border: 1px solid var(--bkc-line); border-radius: var(--bkc-radius-sm); box-shadow: none;
+}
+#umon-panel-host .umon-tile-label, #umon-session-popover .umon-tile-label { font-size: var(--bkc-fs-xs); color: var(--bkc-text-3); }
+#umon-panel-host .umon-tile-val, #umon-session-popover .umon-tile-val {
+  font-size: var(--bkc-fs-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+#umon-panel-host .umon-line, #umon-session-popover .umon-line { font-size: var(--bkc-fs-xs); color: var(--bkc-text-2); }
+#umon-panel-host .umon-offline { font-size: var(--bkc-fs-xs); color: var(--bkc-text-3); }
+#umon-panel-host .umon-offline code { font-size: var(--bkc-fs-xs); }
+#umon-panel-host .umon-bars > span { background: color-mix(in srgb, var(--bkc-accent) 38%, transparent); border-radius: 2px; }
+#umon-panel-host .umon-bars > span.today { background: var(--bkc-accent); }
+#umon-session-popover .umon-sp-ctxbar { background: var(--bkc-fill-2); }

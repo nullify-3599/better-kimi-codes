@@ -1,0 +1,6 @@
+{
+  "displayName": "Platform Aggregation",
+  "shortDescription": "Platform Aggregation · WorkBuddy, Trae, OpenCode, AMD Token Factory · right-side dock panel (credits / FREE quota)",
+  "longDescription": "The local bridge listens only on 127.0.0.1:18931 and only forwards model requests; tool calls and context stay in Kimi Code. The desktop right-side “Platform Aggregation” panel uses a platform dropdown (WorkBuddy / Trae / OpenCode / AMD Token Factory) with channel sub-tabs: QR sign-in for WorkBuddy CN/Global, login detection or browser login for Trae CN, and OpenCode / OpenCode Go / AMD Token Factory reusing the local opencode login or updating the API key. It supports account switching, token and catalog refresh, model toggles, and syncing models to config.toml, and shows remaining credits, free-model quota usage, and OpenCode Go usage meters. OpenCode channels enable free models by default and hide paid-model multipliers; free models show a red FREE badge. Local API bases: http://127.0.0.1:18931/<provider>/v1. The SessionStart hook starts the bridge after a Kimi Code restart; /workbuddy-links prints the status.",
+  "developerName": "local"
+}

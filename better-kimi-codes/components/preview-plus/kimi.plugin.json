@@ -1,0 +1,38 @@
+{
+  "name": "preview-plus",
+  "version": "1.0.0",
+  "description": "增强预览：会话内文件引用荧光笔高亮，点击或右键打开；Office 文件在检测到本地 Office 时直接用 Office 打开，否则转 PDF 后原生预览。",
+  "keywords": [
+    "preview",
+    "file",
+    "native",
+    "panel"
+  ],
+  "license": "MIT",
+  "interface": {
+    "displayName": "增强预览",
+    "shortDescription": "会话内文件引用高亮，点击或右键打开；按本机环境隐式选择本地 Office / 原生预览 / PDF 预览",
+    "longDescription": "在 Kimi Code 桌面端增强文件预览：会话消息中的行内代码文件路径以荧光笔样式常驻高亮；左键点击自动解析路径并调用 Kimi Code 自带的原生文件预览面板打开（与文件树、diff 使用同一套预览，支持代码高亮、Markdown、图片、PDF、CSV 等客户端原生格式）。对原生不支持的 Office 文件（docx/xlsx/pptx 等）采用隐式决策：检测到本地 Microsoft Office 时直接用本地 Office 打开原文件，否则通过 Microsoft Office COM 转换为 PDF 后交给原生 PDF 预览（Windows 已实测；macOS / Linux 的 LibreOffice 分支未实测）。右键菜单提供打开、显示文件位置和复制路径。转换结果缓存在本机，按路径+修改时间+大小复用，被用户修改过源文件的缓存不参与自动清理。本地服务只监听 127.0.0.1:18933，不自行渲染预览。",
+    "developerName": "local"
+  },
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "matcher": "",
+      "command": "node ./hooks/ensure-bridge.mjs",
+      "timeout": 15
+    },
+    {
+      "event": "UserPromptSubmit",
+      "matcher": "",
+      "command": "node ./hooks/ensure-bridge.mjs",
+      "timeout": 15
+    }
+  ],
+  "commands": [
+    "./commands/preview-plus.md"
+  ],
+  "skills": [
+    "./skills/preview-plus"
+  ]
+}

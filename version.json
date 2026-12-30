@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "components": {
+    "usage-monitor": "1.0.0",
+    "workbuddy-links": "1.0.0",
+    "preview-plus": "1.0.0",
+    "capability-viewer": "1.0.0"
+  }
+}

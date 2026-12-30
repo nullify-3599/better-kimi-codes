@@ -1,0 +1,132 @@
+# workbuddy-links（平台聚合）
+
+把 **WorkBuddy（国内 / 国际）**、**Trae 国内** 与 **OpenCode / OpenCode Go / AMD Token Factory** 的模型接入 Kimi Code 桌面端，支持多账号独立登录、剩余积分、免费额度状态、每日自动签到、模型开关与会话级账号切换。
+
+- 本地桥只监听 `127.0.0.1:18931`，只做模型转发；工具调用与上下文由 Kimi Code 完成。
+- 六路 provider（面板用平台下拉菜单按 WorkBuddy / Trae / OpenCode / AMD Token Factory 四个平台分组）：
+  - `workbuddy-cn` — WorkBuddy 国内（`/workbuddy-cn/v1`）
+  - `workbuddy-global` — WorkBuddy 国际（`/workbuddy-global/v1`）
+  - `trae-cn` — Trae 国内（`/trae-cn/v1`）
+  - `opencode` — OpenCode（`/opencode/v1`，按量计费，默认仅启用免费模型）
+  - `opencode-go` — OpenCode Go（`/opencode-go/v1`，显示 5 小时 / 本周 / 本月用量进度）
+  - `amd` — AMD Token Factory（`/amd/v1`，免费模型）
+
+## 界面
+
+### 右侧停靠面板
+
+- **入口已移入统一管理面板**：点击会话顶部工具栏的「better-kimi-codes」图标，在「平台聚合」卡片内点击图标下方的侧板 SVG 图标按钮（纯图标无文字，悬停提示「打开 / 收起平台聚合面板」）展开 / 收起右侧停靠面板；默认收起，展开时挤压主界面并记住展开状态；面板头部的 SVG 关闭图标也可收起。原先顶部工具栏的链路图标按钮已移除。
+- 面板背景与 Kimi Code 侧栏背景一致（`--color-sidebar-bg`）。
+- 顶部用平台下拉菜单切换「WorkBuddy / Trae / OpenCode / AMD Token Factory」，平台内再用渠道子标签（国内 / 国际；Trae；OpenCode / Go；AMD）切换，展示：
+  - 当前账号与登录状态（有效 / 即将过期 / 已过期 / 登录失效），账号旁信号灯：绿色=正常、黄色=有进行中的会话请求、红色=异常/登录失效；
+  - 剩余积分（约 60 秒缓存，点「刷新」强制读取；读取失败会尝试续期一次）；
+  - 免费模型额度（某账号任一免费模型额度用完时标记「免额用尽」，模型列表显示「免费额度已用完」及重置时间）；额度用完的模型在模型列表与会话模型选择浮层中整行显示红色背景，不再使用贯穿模型名的红线；
+  - 今日签到状态（顶部签到按钮：日历 SVG 图标 + 状态文字「签到 / 签到中 / 已签到 / 签到失败」，状态变化时带弹出/抖动动画，点击可手动检查 / 重试）；
+  - 模型列表、倍率（统一两位小数，如 `0.15×`；`FREE` 与倍率列统一右对齐）、启用开关，以及「扫码登录」「浏览器登录」「无痕登录」「检测登录」「刷新令牌」「刷新模型」「同步到配置」等操作。
+- **「当前账号」下拉只做状态查看**：点击账号只切换面板正在查看的账号（显示该账号的积分与状态），不会切换默认账号，也不影响任何会话的实际使用账号。带「默认」标记的是全局默认账号，`✓` 表示当前查看对象。
+
+### 输入框账号胶囊（实际切换账号的入口）
+
+- 位于输入框模型按钮左侧，为**当前对话**单独指定计费账号：
+  - 已有会话按 session id 绑定账号；新会话写入待生效账号（`pendingAccounts`），首条请求到来时继承；
+  - 选择其它平台的账号时，会先通过 Kimi Code 应用自身的模型设置把当前会话模型切到该平台，再绑定账号；
+  - 下拉按平台（WorkBuddy / Trae / OpenCode / AMD Token Factory）边框卡片分组列出全部渠道与账号（含积分、登录失效、免额用尽标记），平台名为一级标题、渠道与账号名为次级；
+  - 每个账号左侧有信号灯：绿色=账号正常且无进行中的请求、黄色=该账号有会话请求正在进行中、红色=账号异常（登录失效/密钥过期等）；仅当前选中账号使用蓝色背景与蓝色文字高亮，其它平台/账号不加蓝色标记；桥通过 `/api/session-accounts` 提供进行中的请求计数（`active`）；
+  - 正在跑任务的会话保持自己的绑定账号，不受其他会话或面板查看影响；
+  - 绑定账号失效或不存在时，该会话请求返回 409 并提示重选，不会静默换号。
+- 桥为被绑定的账号懒创建独立转发通道（每个账号一条本地 shim）。
+
+## 登录与多账号
+
+- **WorkBuddy 国内 / 国际**：使用独立扫码 OAuth 登录，不与 WorkBuddy 桌面端共用 refresh token；每个账号在桥自己的凭据库中独立保存。
+- **Trae 国内** 有两种加账号方式：
+  - **浏览器登录 / 无痕登录（推荐）**：桥内走 Trae 原生浏览器 OAuth（PKCE + 回环回调 `127.0.0.1:17388/authorize`），为每个账号生成独立合成设备身份（EC P-256 密钥对、15 位 deviceId、32 位 machineId，存于 `credentials/trae/devices.json`，`identitySource: "oauth"`），因此多个账号可同时有效。默认「浏览器登录」复用当前浏览器已登录的 Trae 账号；添加其他账号用「无痕登录」；回环回调收不到时可在面板粘贴登录后的完整回调链接。
+  - **检测登录**：采集 Trae IDE 当前登录态。Trae 同一账号为单会话，在 IDE 登录会顶掉桥里的 OAuth 会话，因此 IDE 来源的账号仅在当前登录账号有效，失效后标红「登录失效」并显示上次读数。
+- 协议参考 `smart-open/TraeWorkAssistant`；`~/.kimi-code/workbuddy-links/trae-oauth.json` 可覆盖 `clientId / pluginVersion / appVersion / loopbackPort / host` 等常量。
+
+## 每日自动签到
+
+- 桥启动后如果今天还没签到，会自动为 WorkBuddy 国内/国际与 Trae 国内的全部账号执行一次签到（已签跳过）；跨天后自动执行当天签到。
+- 失败账号当天最多自动补试 3 次（间隔 10 / 30 分钟），结果写入 `state.json` 的 `checkin` 字段（不保存 token）。
+- 接口：`GET /api/checkin/status`、`POST /api/checkin/run`。
+
+## 模型与配置同步
+
+- 模型倍率来自上游目录的 `creditMultiplier`；目录刷新（登录、刷新模型、桥启动）后桥会自动重写 `~/.kimi-code/config.toml` 的模型块，也可点面板「同步到配置」或运行 `node bridge/sync-models.mjs`。
+- 模型显示名带消费倍率（如 `DeepSeek-V4.1-Flash · 0.11×`、`Hy4.1 flash · FREE`，其中 `FREE` 在输入框模型按钮中显示为红色）；关闭的模型不会出现在 Kimi Code 模型列表中（保存在 `state.json` 的 `disabledModels`）。
+- 修改配置后 Kimi Code 需要 `/reload` 或重启才能显示新的模型名。
+
+## 依赖与安装
+
+- 需要 **Node.js 22.19+ 或 24+**。
+- 仓库不包含 `node_modules/`；依赖安装由统一安装脚本完成：
+
+```sh
+# 在仓库根目录执行
+node scripts/install.mjs
+```
+
+安装脚本会复制 `better-kimi-codes`、在 `better-kimi-codes/components/workbuddy-links` 下执行 `npm install --omit=dev`、注册插件并注入统一面板。也可以手动在该目录执行：
+
+```sh
+cd ~/.kimi-code/plugins/managed/better-kimi-codes/components/workbuddy-links
+npm install --omit=dev --no-audit --no-fund
+```
+
+依赖声明见 `package.json`（均为 npm 上的 MIT 包）：
+
+| 包 | 版本 | 说明 |
+| --- | --- | --- |
+| `dsh-connect-workbuddy` | ^5.43.3 | WorkBuddy 连接器（独立 OAuth、并发续期修复） |
+| `dsh-connect-trae` | ^4.20.2 | Trae 连接器（agent-v3 传输，修复 `available_tool_list` 校验导致的 `4011 access_rejected`） |
+
+`bridge/connectors.mjs` 只从插件自己的 `node_modules/` 加载两个连接器，不依赖 DSH 的 profile 目录。
+
+## 启动与面板注入
+
+- 本组件已整合进统一插件 `better-kimi-codes`，由本地管理服务 `127.0.0.1:18930` 托管：打开或新建 Kimi Code 会话时，`better-kimi-codes` 的 hook 会拉起管理服务并自动启动已启用的组件（健康检查 `http://127.0.0.1:18931/healthz`）。
+- 启用 / 停用、重启在会话顶部工具栏的「better-kimi-codes」面板中操作。
+- `better-kimi-codes` 通过 WMI 无窗口启动管理服务，再由其启动本组件；Kimi Code 退出时管理服务会停止所有组件。
+- 面板注入由 `better-kimi-codes` 统一负责（`node "$HOME/.kimi-code/plugins/managed/better-kimi-codes/scripts/install-panel.mjs"`，客户端更新后需要重新执行），支持 `--app <Kimi Code 客户端目录>` 或 `KIMI_CODE_DESKTOP_DIST`；移除用 `--uninstall`。注入后按 `Ctrl+R` 重载（macOS 快捷键未实测）。
+- 手动启动桥：`node "$HOME/.kimi-code/plugins/managed/better-kimi-codes/components/workbuddy-links/bridge/server.mjs"`
+- 状态：`node "$HOME/.kimi-code/plugins/managed/better-kimi-codes/components/workbuddy-links/bridge/status.mjs"`
+- 日志：`~/.kimi-code/workbuddy-links/logs/bridge.log`（hook 日志：`~/.kimi-code/better-kimi-codes/logs/hook.log`）
+
+## 数据位置与安全
+
+- 状态：`~/.kimi-code/workbuddy-links/state.json`
+- 凭据：`~/.kimi-code/workbuddy-links/credentials/`（每次写入前备份到 `backups/`）
+- 日志：`~/.kimi-code/workbuddy-links/logs/`
+- 备份：`~/.kimi-code/workbuddy-links/backups/`
+- 桥只监听 `127.0.0.1`，`/api/*` 需要本地随机 Bearer token，并拒绝非本机浏览器 `Origin`；凭据与状态不会写入本仓库。
+
+## 文件
+
+| 文件 | 说明 |
+| --- | --- |
+| `kimi.plugin.json` | 插件清单（hooks / 命令 / 技能 / locales） |
+| `locales/` | 插件卡片显示名与简介（zh-CN / en-US） |
+| `hooks/ensure-bridge.mjs` | 会话开始时拉起桥 |
+| `bridge/server.mjs` | 本地桥：`/<provider>/v1/*` + `/api/*`（供面板调用） |
+| `bridge/workbuddy.mjs` | WorkBuddy 国内 / 国际 provider |
+| `bridge/trae.mjs` | Trae 国内 provider（OAuth / IDE 登录 / 续期 / 转发 / 签到） |
+| `bridge/trae-oauth.mjs` | Trae 浏览器 OAuth 登录流程 |
+| `bridge/trae-crypto.mjs` | Trae `storage.json` 加解密 |
+| `bridge/checkin.mjs` | 每日自动签到调度与状态 |
+| `bridge/connectors.mjs` | 从 `node_modules` 加载两个连接器 |
+| `bridge/sync.mjs` / `sync-models.mjs` | 生成 / 写入 `config.toml` 模型块 |
+| `bridge/status.mjs` | 命令行状态输出 |
+| `panel/` | 右侧停靠面板与输入框账号胶囊（panel.css / panel.js / overlay-helper.js） |
+
+## 性能说明
+
+- **面板 DOM 监听**：`MutationObserver` 只观察 `.composer` 与 `.model-pill` 容器（每 1.5 秒随 composer 重建重新绑定），不再监听整个页面；流式输出聊天内容时不会触发 composer 侧回调。
+- **输入框轮询**：`composerTick` 每 1500ms 检查一次（页面隐藏时跳过），账号/模型标签按 8 秒与 5 分钟 TTL 缓存；`poll()` 每 10 秒刷新状态、积分（桥端 60 秒缓存）与签到状态。
+- **桥转发**：SSE 扫描按行单次切片处理，避免大字符串反复复制；非流式改写直接修改解析对象后再序列化，减少整对象展开复制。
+- **实测**：桥重启后常驻内存约 160–200 MB（优化前运行 1.5 小时后可达 350–480 MB），空闲 CPU 约 0.6–2%。
+
+## 已知限制
+
+- 面板依赖 Kimi Code 当前的页面结构（`.chat-header .ch-toggles`、`.composer .model-pill` 等），客户端大版本更新后可能需要适配并重新注入。
+- Windows 已实测；macOS / Linux 未在真实设备验证。
+- 面板脚本中的端口固定为默认 `18931`；如修改 `WORKBUDDY_LINKS_PORT`，需要同步调整面板。

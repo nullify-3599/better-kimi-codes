@@ -1,0 +1,44 @@
+{
+  "name": "better-kimi-codes",
+  "version": "1.0.0",
+  "description": "better-kimi-codes：统一控制面板启停用量监控、平台聚合、增强预览，并从 GitHub 仓库检查与安装更新",
+  "keywords": ["hub", "usage", "workbuddy", "trae", "preview", "panel", "update"],
+  "license": "MIT",
+  "interface": {
+    "displayName": "better-kimi-codes",
+    "shortDescription": "统一控制面板：启停用量监控、平台聚合、增强预览；检查并一键更新",
+    "longDescription": "把用量监控、平台聚合、增强预览、能力查看整合为一个插件，由本地管理服务 127.0.0.1:18930 托管四个组件服务（18931 / 18932 / 18933 / 18934）。Kimi Code 桌面端会话顶部工具栏的「better-kimi-codes」图标按钮弹出控制面板：查看统一版本、检查更新并一键安装、逐个启用 / 停用、重启组件。组件面板与功能与原先一致：左侧「用量监控」+ 会话顶部「本会话」弹层、右侧「平台聚合」停靠面板与输入框账号胶囊、会话文件路径高亮与原生预览、会话顶部「能力」弹层查看 Skills 与 MCP。Windows 11 已实测；macOS / Linux 未在真实设备验证。",
+    "developerName": "local"
+  },
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "matcher": "",
+      "command": "node ./hooks/ensure-hub.mjs",
+      "timeout": 15
+    },
+    {
+      "event": "UserPromptSubmit",
+      "matcher": "",
+      "command": "node ./hooks/ensure-hub.mjs",
+      "timeout": 15
+    },
+    {
+      "event": "Stop",
+      "matcher": "",
+      "command": "node ./hooks/ensure-hub.mjs",
+      "timeout": 15
+    }
+  ],
+  "commands": [
+    "./components/usage-monitor/commands/dashboard.md",
+    "./components/workbuddy-links/commands/workbuddy-links.md",
+    "./components/preview-plus/commands/preview-plus.md"
+  ],
+  "skills": [
+    "./components/usage-monitor/skills/usage-monitor",
+    "./components/workbuddy-links/skills/workbuddy-links",
+    "./components/preview-plus/skills/preview-plus",
+    "./components/capability-viewer/skills/capability-viewer"
+  ]
+}

@@ -1,6 +1,0 @@
-{
-  "displayName": "WorkBuddy / Trae 链路",
-  "shortDescription": "WorkBuddy 国内/国际 + Trae 国内 · 右侧停靠设置面板（账号积分 / 免费额度）",
-  "longDescription": "本地桥只监听 127.0.0.1:18931，只做模型转发；工具调用与上下文由 Kimi Code 完成。桌面端右侧「WorkBuddy / Trae」停靠面板用于扫码登录 WorkBuddy 国内/国际、检测 Trae 国内登录、切换账号、刷新令牌与模型目录、开关模型并同步到 config.toml；同时展示各账号剩余积分与免费模型的免费额度使用情况（额度用完时标记「免费额度已用完」）。本地 API 地址：http://127.0.0.1:18931/workbuddy-cn/v1 、http://127.0.0.1:18931/workbuddy-global/v1 、http://127.0.0.1:18931/trae-cn/v1 。重启 Kimi Code 后由 SessionStart hook 自动拉起桥；也可用 /workbuddy-links 查看状态。",
-  "developerName": "local"
-}
