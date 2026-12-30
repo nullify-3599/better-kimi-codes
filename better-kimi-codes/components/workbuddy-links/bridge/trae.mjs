@@ -34,9 +34,11 @@ import { createTraeOAuthLogin, refreshOAuthCredential } from './trae-oauth.mjs';
 const REGION = 'cn';
 const execFileAsync = promisify(execFile);
 const TRAE_AGENT_V3_DEFAULT_BASE_KEY = '6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955';
-// 顶层 user_input / query 的上游硬上限约为 524,288 字符；留出余量，超过后
-// 只把短预览放进这些字段，完整文本保留在 render_context.variables.user_input。
-const TRAE_AGENT_V3_FIELD_CHAR_LIMIT = 480000;
+// 顶层 user_input / query 的上游硬上限约为 131,072 字节（UTF-8，序列化后的
+// 字段字节数；实测 130,500 字节通过、132,000 字节被 4011 access_rejected
+// [U002] 拒绝）；留出余量，超过后只把短预览放进这些字段，完整文本保留在
+// render_context.variables.user_input。
+const TRAE_AGENT_V3_FIELD_BYTE_LIMIT = 120000;
 
 function traeAgentV3BaseKey() {
   const raw = process.env.TRAE_AGENT_V3_BASE_KEY ?? process.env.TRAE_BASE_KEY ?? TRAE_AGENT_V3_DEFAULT_BASE_KEY;
@@ -53,6 +55,22 @@ function headerValue(headers, name) {
     if (key.toLowerCase() === lower) return String(value ?? '');
   }
   return '';
+}
+
+function withHeader(headers, name, value) {
+  if (headers && typeof headers.get === 'function' && typeof headers.set === 'function') {
+    const next = new Headers(headers);
+    next.set(name, value);
+    return next;
+  }
+  const lower = name.toLowerCase();
+  const next = {};
+  for (const [key, existing] of Object.entries(headers || {})) {
+    if (key.toLowerCase() === lower) continue;
+    next[key] = existing;
+  }
+  next[name] = value;
+  return next;
 }
 
 function xorAgentV3Key(base, pin) {
@@ -82,10 +100,26 @@ function encryptAgentV3Body(plaintext, pin, requestedAt) {
   return Buffer.concat([nonce, ciphertext, cipher.getAuthTag()]).toString('base64');
 }
 
+function agentV3QueryOuterBytes(preview) {
+  return Buffer.byteLength(JSON.stringify(JSON.stringify([{ type: 'text', data: { content: preview } }])), 'utf8');
+}
+
+function needsAgentV3FieldRewrite(full) {
+  return Buffer.byteLength(full, 'utf8') > TRAE_AGENT_V3_FIELD_BYTE_LIMIT || agentV3QueryOuterBytes(full) > TRAE_AGENT_V3_FIELD_BYTE_LIMIT;
+}
+
 function makeAgentV3Preview(full) {
   const marker = '[较早的对话历史已省略，仅保留最近内容]\n';
-  const budget = TRAE_AGENT_V3_FIELD_CHAR_LIMIT - marker.length;
-  return marker + full.slice(-budget);
+  const tail = full.slice(-TRAE_AGENT_V3_FIELD_BYTE_LIMIT);
+  // 按 UTF-8 字节与最终请求体里的双重转义长度同时裁剪，避免超过上游约
+  // 128 KiB 的字段字节上限（中文每字 3 字节，引号/换行会被双重转义）。
+  let start = 0;
+  for (;;) {
+    const preview = marker + tail.slice(start);
+    if (Buffer.byteLength(preview, 'utf8') <= TRAE_AGENT_V3_FIELD_BYTE_LIMIT && agentV3QueryOuterBytes(preview) <= TRAE_AGENT_V3_FIELD_BYTE_LIMIT) return preview;
+    if (start >= tail.length) return marker;
+    start = Math.min(tail.length, start + Math.max(1000, Math.ceil((tail.length - start) * 0.1)));
+  }
 }
 
 function rewriteAgentV3Query(query, preview) {
@@ -115,7 +149,7 @@ function rewriteAgentV3Query(query, preview) {
 }
 
 // 模型实际读取的是 render_context.variables.user_input；为了绕开顶层
-// user_input / query 的 512Ki 字符校验，只在超限时把这两个字段换成尾部预览。
+// user_input / query 的约 128 KiB 字节校验，超限时把这两个字段换成尾部预览。
 function rewriteAgentV3Body(plaintext) {
   const body = JSON.parse(plaintext);
   let full = '';
@@ -136,7 +170,7 @@ function rewriteAgentV3Body(plaintext) {
       if (item) full = item.data.content;
     } catch { /* no usable prompt */ }
   }
-  if (!full || full.length <= TRAE_AGENT_V3_FIELD_CHAR_LIMIT) {
+  if (!full || !needsAgentV3FieldRewrite(full)) {
     return { text: plaintext, changed: false, fullLength: full.length, previewLength: full.length };
   }
   const preview = makeAgentV3Preview(full);
@@ -177,7 +211,7 @@ async function probeRunningTraeAppsHidden() {
   }
 }
 
-export async function createTraeProvider({ stateDir, log, isExtendedContext }) {
+export async function createTraeProvider({ stateDir, log }) {
   const mod = await loadConnector('dsh-connect-trae');
   const {
     TraeCredentialStore,
@@ -207,14 +241,17 @@ export async function createTraeProvider({ stateDir, log, isExtendedContext }) {
   const legacyPath = path.join(base, 'legacy.json');
 
   const extLogAt = new Map();
-  function isModelExtended(modelId) {
-    try { return typeof isExtendedContext === 'function' && isExtendedContext(String(modelId || '')) === true; }
-    catch { return false; }
-  }
 
   async function traeFetch(url, init) {
     try {
       const target = String(url || '');
+      if (init && target.includes('/api/agent/v3/create_agent_task')) {
+        // Trae CN 2026-12-30 起对 X-Harness: 1 的请求校验主机 exec_tools 能力，
+        // 部分账号的 DeepSeek 模型因此直接返回 8000001「exec_tools is not
+        // enabled: host capability is unavailable」。改发 X-Harness: 0 即可
+        // 正常走 agent-v3，工具调用与超长字段改写均不受影响。
+        init = { ...init, headers: withHeader(init.headers, 'X-Harness', '0') };
+      }
       if (init && typeof init.body === 'string' && target.includes('/api/agent/v3/create_agent_task')) {
         const pin = headerValue(init.headers, 'x-request-pin');
         const requestedAt = headerValue(init.headers, 'x-requested-at');
@@ -222,21 +259,21 @@ export async function createTraeProvider({ stateDir, log, isExtendedContext }) {
           const plaintext = decryptAgentV3Body(init.body, pin, requestedAt);
           const head = JSON.parse(plaintext);
           const modelId = String(head?.config_name || head?.model_name || '');
-          if (modelId && isModelExtended(modelId)) {
+          if (modelId) {
             const rewritten = rewriteAgentV3Body(plaintext);
             if (rewritten.changed) {
               init = { ...init, body: encryptAgentV3Body(rewritten.text, pin, requestedAt) };
               const now = Date.now();
               if (now - (extLogAt.get(modelId) || 0) > 60000) {
                 extLogAt.set(modelId, now);
-                log(`trae: 扩展上下文请求改写 ${modelId} prompt=${rewritten.fullLength} → user_input/query=${rewritten.previewLength}`);
+                log(`trae: 超长请求字段改写 ${modelId} prompt=${rewritten.fullLength} → user_input/query=${rewritten.previewLength}`);
               }
             }
           }
         }
       }
     } catch (error) {
-      log(`trae: 扩展上下文请求改写失败，按原请求转发：${error?.message ?? error}`);
+      log(`trae: 超长请求字段改写失败，按原请求转发：${error?.message ?? error}`);
     }
     return fetch(url, init);
   }

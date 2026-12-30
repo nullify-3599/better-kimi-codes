@@ -428,10 +428,27 @@
         el.classList.add('pvpp-file-ref');
         el.classList.remove('pvpp-file-ref-pill', 'pvpp-file-ref-off');
       }
+    } else if (!isPill && localFileHref(el)) {
+      // 带 file:// 的本地文件链接客户端不会转成文件胶囊；扩展名未启用时
+      // 还原为普通文字，避免留下原生蓝色链接与原生预览入口。
+      const node = document.createElement('a');
+      node.className = 'pvpp-file-plain';
+      node.textContent = (el.textContent || '').trim();
+      el.replaceWith(node);
     } else {
       el.classList.remove('pvpp-file-ref', 'pvpp-file-ref-pill');
       el.classList.toggle('pvpp-file-ref-off', isPill && isFilePill(el));
     }
+  }
+
+  function localFileHref(el) {
+    if (!el || !el.matches || !el.matches('a[href]')) return '';
+    const kind = el.getAttribute('data-link-kind');
+    if (kind && kind !== 'file') return '';
+    const href = el.getAttribute('href') || '';
+    if (!/^file:\/\//i.test(href)) return '';
+    if (/[\\/]$/.test(href.replace(/[?#].*$/, ''))) return '';
+    return href;
   }
 
   const REF_SELECTOR = 'code, a[href], .mention-pill, .md-file-link, .pvpp-file-ref[data-pvpp-raw], .pvpp-file-plain[data-pvpp-raw], .pvpp-file-ref-inner';
@@ -479,8 +496,14 @@
           if (r.type === 'childList') {
             for (const n of r.addedNodes) {
               if (n.nodeType !== 1) continue;
-              if (n.closest && n.closest(REF_SCOPE)) immediate.push(n);
-              else if (n.matches && (n.matches(REF_SELECTOR) || n.querySelector('.a-msg, .u-turn, ' + REF_SELECTOR))) immediate.push(n);
+              if (n.closest && n.closest(REF_SCOPE)) {
+                immediate.push(n);
+                // 客户端会把已渲染的本地链接原地改写成 .mention-pill.mention-file
+                // （只改 class 并替换子节点，不新增链接节点）；把所在宿主一起重扫，
+                // 否则先被标成 a[href] 的链接会丢掉高亮样式。
+                const host = n.closest(REF_SELECTOR);
+                if (host && host !== n) immediate.push(host);
+              } else if (n.matches && (n.matches(REF_SELECTOR) || n.querySelector('.a-msg, .u-turn, ' + REF_SELECTOR))) immediate.push(n);
             }
           } else if (r.type === 'characterData') {
             const el = r.target && r.target.parentElement;

@@ -483,14 +483,14 @@ html[data-color-scheme="dark"] a.pvpp-file-ref:hover {
 #pvpp-settings-host .pvpp-set-group-body .pvpp-set-grid { margin: 0; }
 
 /* 切换会话时原生文件引用可能先于插件替换出现：先中和原生蓝色样式与图标，避免蓝闪 */
-.a-msg .md-file-link,
-.u-turn .md-file-link,
-.a-msg .mention-pill.mention-file,
-.u-turn .mention-pill.mention-file,
-.a-msg .mention-pill[data-mention-kind="file"],
-.u-turn .mention-pill[data-mention-kind="file"],
-.a-msg .mention-pill[data-link-kind="file"],
-.u-turn .mention-pill[data-link-kind="file"] {
+.a-msg .md-file-link:not(.pvpp-file-ref),
+.u-turn .md-file-link:not(.pvpp-file-ref),
+.a-msg .mention-pill.mention-file:not(.pvpp-file-ref),
+.u-turn .mention-pill.mention-file:not(.pvpp-file-ref),
+.a-msg .mention-pill[data-mention-kind="file"]:not(.pvpp-file-ref),
+.u-turn .mention-pill[data-mention-kind="file"]:not(.pvpp-file-ref),
+.a-msg .mention-pill[data-link-kind="file"]:not(.pvpp-file-ref),
+.u-turn .mention-pill[data-link-kind="file"]:not(.pvpp-file-ref) {
   color: inherit !important;
   background: transparent !important;
   border-color: transparent !important;

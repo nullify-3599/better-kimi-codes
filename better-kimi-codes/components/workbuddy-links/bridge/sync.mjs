@@ -27,8 +27,9 @@ export const PROVIDERS = [
 const OPENCODE_IDS = new Set(['opencode', 'opencode-go', 'amd']);
 
 const ALLOWED_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-// Trae CN 的 agent-v3 网关对单次请求的顶层 user_input / query 有 512Ki 字符
-// 上限，超过后上游返回 4011 access_rejected [U002]。默认关闭扩展上下文时
+// Trae CN 的 agent-v3 网关对单次请求的顶层 user_input / query 有约 128 KiB
+// 字节上限，超限时桥只把尾部预览放进这些字段（完整文本仍在
+// render_context.variables.user_input，见 trae.mjs）。默认关闭扩展上下文时
 // 把上下文压到 120K token，让 Kimi Code 提前压缩；逐模型打开后放宽到
 // 950K token（模型 Max 档上限 1M，留出余量）。
 const TRAE_CN_SAFE_CONTEXT = 120000;

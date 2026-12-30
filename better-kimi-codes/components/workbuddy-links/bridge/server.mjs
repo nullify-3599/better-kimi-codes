@@ -435,13 +435,24 @@ async function resolveRequestAccount(provider, sessionId) {
   return { accountId: current };
 }
 
-// Trae CN agent-v3 rejects over-long prompts with HTTP 403 code 4011
-// "access_rejected [U002]". The connector maps that to 429 soft_rate, which
-// makes Kimi Code retry ten times instead of reporting the real cause.
-function accessRejectedMessage(text) {
+// Trae 上游的 4011 access_rejected [U002] 表示某个请求字段超过字节上限
+// （实测顶层 user_input / query 约 128 KiB UTF-8 序列化字节）。桥会在发送前
+// 把超长字段改成尾部预览（完整文本仍在 render_context.variables.user_input），
+// 正常情况下不会再出现。这里不再映射为 context_length_exceeded：Kimi Code
+// 收到该错误会触发自动压缩，并把模型的有效上下文上限永久降到当前 token 的 85%。
+function accessRejectedError(text) {
   const m = /access_rejected\s*\[(U00\d)\]/i.exec(String(text || ''));
-  if (!m) return '';
-  return `Trae 上游拒绝了本次请求（${m[1]}）：本次会话的上下文超过 Trae 的长度上限（约 51.2 万字符）。请执行 /compact 压缩上下文，或新建会话后再试；这与账号、额度和网络无关。`;
+  if (!m) return null;
+  return {
+    status: 400,
+    body: {
+      error: {
+        message: `Trae 上游拒绝了本次请求（4011 access_rejected [${m[1]}]）：请求内容超出 Trae 单字段长度上限（约 128 KiB）。请新建会话或压缩上下文后重试。`,
+        type: 'invalid_request_error',
+        code: 'trae_request_too_large',
+      },
+    },
+  };
 }
 
 async function proxy(req, res, provider, targetPath, search) {
@@ -553,10 +564,10 @@ async function proxy(req, res, provider, targetPath, search) {
     if (agg.error) {
       maybeRecordFreeQuotaError(provider, accountId, requestModel, undefined, text);
       const rawError = typeof agg.error === 'string' ? agg.error : (agg.error.message || JSON.stringify(agg.error));
-      const tooLong = accessRejectedMessage(rawError) || accessRejectedMessage(text);
-      if (tooLong) {
-        log(`context limit rejected by upstream (${provider.providerId}/${requestModel}); returning context_length_exceeded`);
-        return json(res, 400, { error: { message: tooLong, type: 'invalid_request_error', code: 'context_length_exceeded' } });
+      const limited = accessRejectedError(rawError) || accessRejectedError(text);
+      if (limited) {
+        log(`trae request field too long (${provider.providerId}/${requestModel}); returning trae_request_too_large`);
+        return json(res, limited.status, limited.body);
       }
       return json(res, 502, { error: { message: rawError, type: 'upstream' } });
     }
@@ -570,10 +581,10 @@ async function proxy(req, res, provider, targetPath, search) {
   if (!isSse) {
     const text = await upstream.text();
     if (!upstream.ok) {
-      const tooLong = accessRejectedMessage(text);
-      if (tooLong) {
-        log(`context limit rejected by upstream (${provider.providerId}/${requestModel}); returning context_length_exceeded`);
-        return json(res, 400, { error: { message: tooLong, type: 'invalid_request_error', code: 'context_length_exceeded' } });
+      const limited = accessRejectedError(text);
+      if (limited) {
+        log(`trae request field too long (${provider.providerId}/${requestModel}); returning trae_request_too_large`);
+        return json(res, limited.status, limited.body);
       }
     }
     let doc;
@@ -973,11 +984,7 @@ async function main() {
   for (const region of ['cn', 'global']) {
     providers[`workbuddy-${region}`] = await createWorkBuddyProvider({ region, stateDir: STATE_DIR, log });
   }
-  providers['trae-cn'] = await createTraeProvider({
-    stateDir: STATE_DIR,
-    log,
-    isExtendedContext: (modelId) => extendedSetOf('trae-cn').has(String(modelId || '')),
-  });
+  providers['trae-cn'] = await createTraeProvider({ stateDir: STATE_DIR, log });
   const opencodeCatalog = createOpencodeCatalog({ stateDir: STATE_DIR, log });
   for (const id of OPENCODE_CHANNEL_IDS) {
     providers[id] = createOpencodeProvider({ channelId: id, catalog: opencodeCatalog, log });

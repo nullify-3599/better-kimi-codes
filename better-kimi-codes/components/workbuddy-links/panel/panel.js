@@ -84,7 +84,7 @@
   const modelsError = {};
   const dirtyProviders = new Set();
   const busy = new Set();
-  let toast = null;
+  const noticeSeen = new Map();
   let loading = false;
   let started = false;
   const credits = {};
@@ -133,7 +133,7 @@
       ? '该账号登录已失效：用「无痕登录」重新登录它（或在 Trae IDE 重新登录后点「检测登录」）。'
       : kind === 'opencode'
         ? '该渠道的 API Key 已过期：请到 OpenCode Console 新建 Key，然后在「账号与模型操作」点「更新密钥」填入。'
-        : '该账号登录已失效，请重新扫码登录。';
+        : '该账号登录已失效，请重新登录。';
     return error ? lead + '\n' + error : lead;
   }
   function multiplierLabel(model) {
@@ -188,33 +188,102 @@
     }
     return modelId;
   }
-  function exhaustedFreeFor(providerId, accountId) {
-    if (!accountId) return [];
-    const p = status && status.providers ? status.providers[providerId] : null;
-    const bucket = p && p.freeQuota && p.freeQuota[accountId];
-    if (!bucket || typeof bucket !== 'object') return [];
-    const out = [];
-    for (const modelId of Object.keys(bucket)) {
-      const q = freeQuotaEntry(providerId, accountId, modelId);
-      if (q && q.exhausted) out.push({ id: modelId, name: modelNameOf(providerId, modelId), resetAtMs: q.resetAtMs });
-    }
-    return out;
+  function removeToastNow(el) {
+    if (!el) return;
+    if (el._wkblTimer) clearTimeout(el._wkblTimer);
+    if (el._wkblHideTimer) clearTimeout(el._wkblHideTimer);
+    el._wkblTimer = null;
+    el._wkblHideTimer = null;
+    if (el.parentNode) el.parentNode.removeChild(el);
+    const stack = document.getElementById('wkbl-toast-stack');
+    if (stack && !stack.children.length && stack.parentNode) stack.parentNode.removeChild(stack);
   }
-  function quotaBadgeHtml(providerId, account) {
-    if (!account) return '';
-    const exhausted = exhaustedFreeFor(providerId, account.id);
-    if (!exhausted.length) return '';
-    const detail = exhausted.map((m) => m.name + '：免费额度已用完' + (m.resetAtMs ? '（' + fmtReset(m.resetAtMs) + ' 重置）' : '')).join('\n');
-    return '<span class="wkbl-badge bad wkbl-quota-badge" title="' + esc(detail) + '">免额用尽</span>';
+
+  function dismissToast(el) {
+    if (!el || el.classList.contains('is-out')) return;
+    if (el._wkblTimer) { clearTimeout(el._wkblTimer); el._wkblTimer = null; }
+    el.classList.remove('is-in');
+    el.classList.add('is-out');
+    el._wkblHideTimer = setTimeout(() => removeToastNow(el), 180);
   }
+
   function setToast(text, error) {
-    if (toast && toast.timer) clearTimeout(toast.timer);
-    toast = {
-      text: String(text || ''),
-      error: !!error,
-      timer: setTimeout(() => { toast = null; render(); }, error ? 6000 : 3500),
-    };
-    render();
+    const value = String(text || '').trim();
+    if (!value) return;
+    let stack = document.getElementById('wkbl-toast-stack');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.id = 'wkbl-toast-stack';
+      document.body.appendChild(stack);
+    }
+    for (const item of Array.from(stack.children)) {
+      if (item._wkblTimer && !item.classList.contains('is-out') && item.textContent === value) {
+        clearTimeout(item._wkblTimer);
+        item._wkblTimer = setTimeout(() => dismissToast(item), error ? 5000 : 3200);
+        return;
+      }
+    }
+    while (stack.children.length >= 3) removeToastNow(stack.firstElementChild);
+    const el = document.createElement('div');
+    el.className = 'wkbl-toast-float' + (error ? ' error' : '');
+    el.setAttribute('role', 'status');
+    el.title = '点击关闭';
+    el.textContent = value;
+    el.addEventListener('click', () => dismissToast(el));
+    stack.appendChild(el);
+    void el.offsetWidth;
+    el.classList.add('is-in');
+    el._wkblTimer = setTimeout(() => dismissToast(el), error ? 5000 : 3200);
+  }
+
+  function notifyOnce(key, text, error, cooldownMs) {
+    const now = Date.now();
+    const prev = noticeSeen.get(key);
+    if (prev && prev.text === text && now - prev.at < (cooldownMs || 60000)) return;
+    if (noticeSeen.size > 200) noticeSeen.clear();
+    noticeSeen.set(key, { text, at: now });
+    setToast(text, error);
+  }
+
+  function syncPanelNotices() {
+    if (!online || !status || collapsed || document.visibilityState === 'hidden') return;
+    const id = activeTab;
+    const p = status.providers ? status.providers[id] : null;
+    if (!id || !p) return;
+    const kind = kindOf(id);
+    const accounts = p.accounts || [];
+    const viewed = viewedAccount(id, accounts);
+    const curId = viewed ? viewed.id : '';
+    if (kind === 'opencode') {
+      if (accounts.length === 0) {
+        notifyOnce('op-nologin:' + id, '未检测到登录：在 opencode 中登录后点「检测登录」，或点「更新密钥」填入 API Key。', false, 120000);
+      } else {
+        const cur = creditOf(id, 'default');
+        if (cur && cur.authExpired) {
+          notifyOnce('op-auth:' + id, 'API Key 已过期：请到 OpenCode Console 的 API keys 页面新建 Key，再点「更新密钥」粘贴保存。', true, 120000);
+        } else if (cur && cur.error) {
+          notifyOnce('op-err:' + id, '校验失败：' + cur.error, true, 60000);
+        } else if (creditsError[id]) {
+          notifyOnce('op-cerr:' + id, '额度读取失败：' + creditsError[id], true, 60000);
+        }
+      }
+    } else if (viewed) {
+      const cur = creditOf(id, viewed.id);
+      if (cur && cur.authExpired) {
+        const msg = (kind === 'trae' ? '登录已失效：请用「无痕登录」重新登录该账号' : '登录已失效：请重新登录该账号')
+          + '（' + (viewed.name || viewed.id) + '）；实际使用账号请在输入框旁账号胶囊中切换。';
+        notifyOnce('auth:' + id + ':' + curId, msg, true, 120000);
+      } else if (creditsError[id]) {
+        notifyOnce('cr-cerr:' + id, '积分读取失败：' + creditsError[id], true, 60000);
+      }
+    }
+    if (p.catalog && p.catalog.error) {
+      notifyOnce('cat:' + id, '模型目录：' + p.catalog.error, true, 60000);
+    }
+    const md = modelsData[id];
+    if (modelsError[id]) {
+      notifyOnce('merr:' + id, '模型列表加载失败：' + modelsError[id], true, 60000);
+    }
   }
 
   async function fetchToken() {
@@ -269,17 +338,18 @@
     };
     const providers = (status && status.providers) || {};
     for (const pid of Object.keys(providers)) {
+      // 只按本会话实际会使用的账号判断，避免其它账号的免额用尽误标当前模型。
+      const aid = effectiveAccountIdOf(pid);
+      if (!aid) continue;
       const fq = (providers[pid] && providers[pid].freeQuota) || {};
-      for (const aid of Object.keys(fq)) {
-        const bucket = fq[aid];
-        if (!bucket || typeof bucket !== 'object') continue;
-        for (const mid of Object.keys(bucket)) {
-          const q = freeQuotaEntry(pid, aid, mid);
-          if (!q || !q.exhausted) continue;
-          const label = labelOf(pid, mid);
-          if (!label || out.some((x) => x.label === label)) continue;
-          out.push({ label, resetAtMs: q.resetAtMs });
-        }
+      const bucket = fq[aid];
+      if (!bucket || typeof bucket !== 'object') continue;
+      for (const mid of Object.keys(bucket)) {
+        const q = freeQuotaEntry(pid, aid, mid);
+        if (!q || !q.exhausted) continue;
+        const label = labelOf(pid, mid);
+        if (!label || out.some((x) => x.label === label)) continue;
+        out.push({ label, resetAtMs: q.resetAtMs });
       }
     }
     return out;
@@ -428,9 +498,10 @@
     idle: '<svg class="wkbl-ck-svg" ' + CK_ICON_ATTRS + '>' + CK_CAL + '<circle cx="12" cy="15.2" r="1.7" fill="currentColor" stroke="none" opacity="0.5"/></svg>',
     busy: '<svg class="wkbl-ck-svg wkbl-ck-spin" ' + CK_ICON_ATTRS + '><circle cx="12" cy="12" r="8" opacity="0.22"/><path d="M12 4a8 8 0 1 1-8 8"/></svg>',
     done: '<svg class="wkbl-ck-svg" ' + CK_ICON_ATTRS + '>' + CK_CAL + '<path d="M12 11.9l1.05 2.25 2.25 1.05-2.25 1.05L12 18.5l-1.05-2.25-2.25-1.05 2.25-1.05z" fill="currentColor" stroke="none"/></svg>',
+    partial: '<svg class="wkbl-ck-svg" ' + CK_ICON_ATTRS + '>' + CK_CAL + '<path d="M9.7 15.2h4.6" stroke-width="2"/></svg>',
     fail: '<svg class="wkbl-ck-svg" ' + CK_ICON_ATTRS + '>' + CK_CAL + '<path d="M12 12.8v3.4"/><circle cx="12" cy="18.2" r="0.95" fill="currentColor" stroke="none"/></svg>',
   };
-  const CHECKIN_LABELS = { idle: '签到', busy: '签到中', done: '已签到', fail: '签到失败' };
+  const CHECKIN_LABELS = { idle: '签到', busy: '签到中', done: '已签到', partial: '部分签到', fail: '签到失败' };
   let lastCheckinVisual = '';
 
   function syncPanelTop() {
@@ -480,13 +551,17 @@
   function headerHtml() {
     const checkinBusy = checkinRunning || !!(checkin && checkin.running);
     const counts = checkinCounts();
-    const ckState = checkinBusy ? 'busy' : counts.fail > 0 ? 'fail' : counts.total > 0 ? 'done' : 'idle';
+    const ckDone = counts.success + counts.already + counts.skip;
+    const ckState = checkinBusy ? 'busy'
+      : counts.total === 0 ? 'idle'
+        : counts.fail === 0 ? 'done'
+          : ckDone > 0 ? 'partial' : 'fail';
     const ckAnim = lastCheckinVisual && lastCheckinVisual !== ckState ? ' wkbl-ck-enter' : '';
     lastCheckinVisual = ckState;
     let checkinTitle = '今日自动签到（点击立即检查）';
     if (checkinBusy) checkinTitle = '正在签到…';
-    else if (counts.fail > 0) checkinTitle = '今日签到：成功 ' + counts.success + '，已签 ' + counts.already + '，失败 ' + counts.fail + '（点击重试）';
-    else if (counts.total > 0) checkinTitle = '今日签到：已完成 ' + (counts.success + counts.already) + ' / ' + counts.total + '（点击重新检查）';
+    else if (counts.fail > 0) checkinTitle = '今日签到：成功 ' + (counts.success + counts.already) + '，失败 ' + counts.fail + '（点击重试）';
+    else if (counts.total > 0) checkinTitle = '今日签到：已完成 ' + ckDone + ' / ' + counts.total + '（点击重新检查）';
     let html = '<div class="wkbl-head">' +
       '<span class="wkbl-title">平台聚合</span>' +
       '<span class="wkbl-grow"></span>' +
@@ -498,7 +573,6 @@
       if (online && status) html += '<div class="wkbl-meta">' + esc(headerSummary()) + '</div>';
       else if (!online) html += '<div class="wkbl-meta">桥未连接</div>';
     }
-    if (toast) html += '<div class="wkbl-toast' + (toast.error ? ' error' : '') + '">' + esc(toast.text) + '</div>';
     return html;
   }
 
@@ -599,28 +673,16 @@
     const md = modelsData[id];
     const disabledSet = md ? new Set(md.disabled || []) : null;
     const enabled = md ? md.models.filter((m) => !disabledSet.has(m.id)).length : 0;
-    const exhaustedFree = md
-      ? md.models.filter((m) => m.creditMultiplier === 0 && (freeQuotaEntry(id, curId, m.id) || {}).exhausted === true)
-      : [];
-    let warnHtml = '';
-    if (exhaustedFree.length) {
-      const resets = exhaustedFree.map((m) => (freeQuotaEntry(id, curId, m.id) || {}).resetAtMs).filter((x) => x > 0);
-      const soonest = resets.length ? Math.min(...resets) : 0;
-      warnHtml = '<div class="wkbl-quota-warn" title="\u514d\u8d39\u6a21\u578b\u7684\u989d\u5ea6\u5df2\u7528\u5b8c\uff0c\u91cd\u7f6e\u540e\u53ef\u7ee7\u7eed\u4f7f\u7528">' +
-        '\u514d\u8d39\u989d\u5ea6\u5df2\u7528\u5b8c\uff1a' + exhaustedFree.map((m) => esc(m.name || m.id)).join('\u3001') +
-        (soonest ? '\uff08' + esc(fmtReset(soonest)) + ' \u91cd\u7f6e\uff09' : '') + '</div>';
-    }
     let html = '<div class="wkbl-models-head"><button class="wkbl-models-toggle" type="button" data-act="toggle-models" data-provider="' + id + '">' +
       '<span class="wkbl-chev">' + ic(modelsOpen[id] ? 'chevron-down' : 'chevron-right', 12) + '</span><span>' + esc(ui.modelTitle || '\u6a21\u578b\u4e0e\u500d\u7387') +
       (md ? '\uff08\u5df2\u542f\u7528 ' + enabled + ' / ' + md.models.length + '\uff09' : '\uff08' + catalogModels + '\uff09') + '</span>' +
-      '</button></div>' + warnHtml;
+      '</button></div>';
     if (!modelsOpen[id]) return html;
     if (modelsLoading[id]) {
       return html + '<div class="wkbl-model-box"><div class="wkbl-meta">\u52a0\u8f7d\u4e2d\u2026</div></div>';
     }
     if (modelsError[id]) {
-      return html + '<div class="wkbl-model-box"><div class="wkbl-error">' + esc(modelsError[id]) + '</div>' +
-        '<div class="wkbl-btns"><button class="wkbl-btn wkbl-btn-sm" type="button" data-act="reload-models" data-provider="' + id + '">\u91cd\u8bd5</button></div></div>';
+      return html + '<div class="wkbl-model-box"><div class="wkbl-btns" style="margin-top:0"><button class="wkbl-btn wkbl-btn-sm" type="button" data-act="reload-models" data-provider="' + id + '">重试加载模型</button></div></div>';
     }
     if (!md) return html;
     if (!md.models.length) {
@@ -648,39 +710,34 @@
 
   function opencodeQuotaHtml(id, ui, accounts, curCredits) {
     const busy = creditsLoading[id];
-    const refreshBtn = '<button class="wkbl-link-btn wkbl-credits-refresh" type="button" data-act="refresh-credits" data-provider="' + id + '"' +
-      (busy ? ' disabled' : '') + '>' + (busy ? '\u8bfb\u53d6\u4e2d' : '\u5237\u65b0') + '</button>';
-    if (accounts.length === 0) {
-      return '<div class="wkbl-credits wkbl-credits-quota"><span class="wkbl-credits-label">\u989d\u5ea6</span>' +
-        '<span class="wkbl-quota-hint">\u672a\u68c0\u6d4b\u5230\u767b\u5f55\uff1a\u5728 opencode \u4e2d\u767b\u5f55\u540e\u70b9\u300c\u68c0\u6d4b\u767b\u5f55\u300d\uff0c\u6216\u70b9\u300c\u66f4\u65b0\u5bc6\u94a5\u300d\u586b\u5165 API Key\u3002</span>' + refreshBtn + '</div>';
-    }
+    const refreshBtn = '<button class="wkbl-icon-btn wkbl-credits-refresh" type="button" data-act="refresh-credits" data-provider="' + id + '" title="' + (busy ? '\u8bfb\u53d6\u4e2d' : '\u5237\u65b0') + '" aria-label="\u5237\u65b0"' + (busy ? ' disabled' : '') + '>' + ic('refresh', 13) + '</button>';
     const quota = curCredits && curCredits.quota ? curCredits.quota : null;
     let inner = '';
-    if (curCredits && curCredits.authExpired) {
-      inner = '<span class="wkbl-quota-hint bad">API Key \u5df2\u8fc7\u671f\uff1a\u8bf7\u5230 OpenCode Console \u7684 API keys \u9875\u9762\u65b0\u5efa Key\uff0c\u518d\u70b9\u300c\u66f4\u65b0\u5bc6\u94a5\u300d\u7c98\u8d34\u4fdd\u5b58\u3002</span>';
+    if (accounts.length === 0) {
+      inner = '<span class="wkbl-quota-hint">未登录</span>';
+    } else if (curCredits && curCredits.authExpired) {
+      inner = '<span class="wkbl-quota-hint bad">API Key 已过期</span>';
     } else if (curCredits && curCredits.error) {
-      inner = '<span class="wkbl-quota-hint bad" title="' + esc(curCredits.error) + '">\u6821\u9a8c\u5931\u8d25\uff1a' + esc(curCredits.error) + '</span>';
+      inner = '<span class="wkbl-quota-hint bad" title="' + esc(curCredits.error) + '">校验失败</span>';
     } else if (quota && quota.kind === 'meters' && Array.isArray(quota.meters) && quota.meters.length) {
       const meters = quota.meters.map((m) => {
         const pct = Math.max(0, Math.min(100, Number(m.percent) || 0));
         const bad = m.status === 'rate-limited' || pct >= 100;
         const resetMs = m.resetsAt ? Date.parse(m.resetsAt) : 0;
-        const title = (m.label || m.id) + '\uff1a\u5df2\u7528 ' + pct + '%' + (resetMs ? '\uff0c' + fmtDate(resetMs) + ' \u91cd\u7f6e' : '');
+        const title = (m.label || m.id) + '：已用 ' + pct + '%' + (resetMs ? '，' + fmtDate(resetMs) + ' 重置' : '');
         return '<div class="wkbl-meter' + (bad ? ' bad' : '') + '" title="' + esc(title) + '">' +
           '<span class="wkbl-meter-label">' + esc(m.label || m.id) + '</span>' +
           '<span class="wkbl-meter-bar"><span class="wkbl-meter-fill" style="width:' + pct + '%"></span></span>' +
-          '<span class="wkbl-meter-val">' + (bad ? '\u5df2\u7528\u5c3d' : pct + '%') + '</span>' +
+          '<span class="wkbl-meter-val">' + (bad ? '已用尽' : pct + '%') + '</span>' +
           '</div>';
       }).join('');
       inner = '<div class="wkbl-meters">' + meters + '</div>';
-    } else if (quota && quota.hint) {
-      inner = '<span class="wkbl-quota-hint">' + esc(quota.hint) + '</span>';
     } else if (creditsError[id]) {
-      inner = '<span class="wkbl-quota-hint bad" title="' + esc(creditsError[id]) + '">\u8bfb\u53d6\u5931\u8d25</span>';
+      inner = '<span class="wkbl-quota-hint bad" title="' + esc(creditsError[id]) + '">读取失败</span>';
     } else {
-      inner = '<span class="wkbl-quota-hint">' + (busy ? '\u8bfb\u53d6\u4e2d\u2026' : esc(ui.quotaHint || '\u672a\u8bfb\u53d6')) + '</span>';
+      inner = '<span class="wkbl-quota-hint">' + (busy ? '读取中…' : '—') + '</span>';
     }
-    return '<div class="wkbl-credits wkbl-credits-quota"><span class="wkbl-credits-label">\u989d\u5ea6</span>' + inner + refreshBtn + '</div>';
+    return '<div class="wkbl-credits wkbl-credits-quota"><span class="wkbl-credits-label">额度</span>' + inner + refreshBtn + '</div>';
   }
 
   function providerHtml(id) {
@@ -724,14 +781,12 @@
             accountSignalHtml(st, tip) +
             '<span class="wkbl-menu-name">' + esc(a.name || a.id) + '</span>' +
             creditHtml +
-            quotaBadgeHtml(id, a) +
             '</button>';
         }).join('') + '</div>';
       }
       html += '</span>';
       if (viewed && openMenu !== id) {
         const st = accountBadge(id, viewed);
-        html += quotaBadgeHtml(id, viewed);
         const tip = st.text === '\u767b\u5f55\u5931\u6548' ? authExpiredHint(kind, creditOf(id, viewed.id) && creditOf(id, viewed.id).error) : st.text;
         html += accountSignalHtml(st, tip);
       }
@@ -746,9 +801,6 @@
         '<span class="wkbl-credits-label">\u5269\u4f59\u79ef\u5206</span>';
       if (curCredits && !curCredits.error) {
         html += '<span class="wkbl-credits-val">' + fmtCredits(curCredits.total) + '</span>';
-        if (kind === 'workbuddy' && curCredits.expiringSoon > 0) {
-          html += '<span class="wkbl-badge warn" title="3 \u5929\u5185\u5373\u5c06\u5230\u671f">' + fmtCredits(curCredits.expiringSoon) + ' \u5c06\u5230\u671f</span>';
-        }
       } else if (curCredits && curCredits.error) {
         if (curCredits.authExpired) {
           if (curCredits.last) {
@@ -766,27 +818,18 @@
       } else {
         html += '<span class="wkbl-credits-val">\u2014</span><span class="wkbl-credits-sub">' + (creditsLoading[id] ? '\u8bfb\u53d6\u4e2d\u2026' : '\u672a\u8bfb\u53d6') + '</span>';
       }
-      html += '<button class="wkbl-link-btn wkbl-credits-refresh" type="button" data-act="refresh-credits" data-provider="' + id + '"' +
-        (creditsLoading[id] ? ' disabled' : '') + '>' + (creditsLoading[id] ? '\u8bfb\u53d6\u4e2d' : '\u5237\u65b0') + '</button>';
+      html += '<button class="wkbl-icon-btn wkbl-credits-refresh" type="button" data-act="refresh-credits" data-provider="' + id + '" title="' + (creditsLoading[id] ? '\u8bfb\u53d6\u4e2d' : '\u5237\u65b0') + '" aria-label="\u5237\u65b0"' + (creditsLoading[id] ? ' disabled' : '') + '>' + ic('refresh', 13) + '</button>';
       html += '</div>';
 
-      if (curCredits && curCredits.authExpired) {
-        html += '<div class="wkbl-hint bad">' + (kind === 'trae'
-          ? '\u767b\u5f55\u5df2\u5931\u6548\uff1a\u7528\u300c\u65e0\u75d5\u767b\u5f55\u300d\u91cd\u65b0\u767b\u5f55\u8be5\u8d26\u53f7'
-          : '\u8be5\u8d26\u53f7\u767b\u5f55\u5df2\u5931\u6548\uff1a\u8bf7\u91cd\u65b0\u626b\u7801\u767b\u5f55') +
-          '\uff1b\u5b9e\u9645\u4f7f\u7528\u8d26\u53f7\u8bf7\u5728\u8f93\u5165\u6846\u65c1\u8d26\u53f7\u80f6\u56ca\u4e2d\u5207\u6362\u3002' +
-          '</div>';
-      }
     }
 
-    if (p.catalog && p.catalog.error) html += '<div class="wkbl-error">\u6a21\u578b\u76ee\u5f55\uff1a' + esc(p.catalog.error) + '</div>';
 
     const actOpen = actionsOpen === id;
     const actions = Array.isArray(ui.actions) && ui.actions.length
       ? ui.actions
       : (kind === 'workbuddy' ? ['login', 'refresh-token', 'refresh-catalog', 'sync-models'] : ['login', 'login-private', 'rescan', 'refresh-token', 'refresh-catalog', 'sync-models']);
     const actionBtn = (name) => {
-      if (name === 'login') return '<button class="wkbl-btn primary" type="button" data-act="login" data-provider="' + id + '"' + dis + '>' + (kind === 'workbuddy' ? '\u626b\u7801\u767b\u5f55' : '\u6d4f\u89c8\u5668\u767b\u5f55') + '</button>';
+      if (name === 'login') return '<button class="wkbl-btn primary" type="button" data-act="login" data-provider="' + id + '"' + dis + '>' + (kind === 'workbuddy' ? '\u767b\u5f55' : '\u6d4f\u89c8\u5668\u767b\u5f55') + '</button>';
       if (name === 'login-private') return '<button class="wkbl-btn" type="button" data-act="login-private" data-provider="' + id + '" title="\u5728\u65e0\u75d5\u7a97\u53e3\u6253\u5f00\u6388\u6743\u9875\uff0c\u7528\u4e8e\u767b\u5f55\u53e6\u4e00\u4e2a Trae \u8d26\u53f7"' + dis + '>\u65e0\u75d5\u767b\u5f55</button>';
       if (name === 'rescan') return '<button class="wkbl-btn" type="button" data-act="rescan" data-provider="' + id + '"' + dis + '>\u68c0\u6d4b\u767b\u5f55</button>';
       if (name === 'update-key') return '<button class="wkbl-btn' + (keyOpen === id ? ' primary' : '') + '" type="button" data-act="key-toggle" data-provider="' + id + '"' + dis + '>\u66f4\u65b0\u5bc6\u94a5</button>';
@@ -801,17 +844,18 @@
         '<button class="wkbl-btn primary wkbl-btn-sm" type="button" data-act="key-save" data-provider="' + id + '"' + dis + '>\u4fdd\u5b58</button>' +
         '<button class="wkbl-btn wkbl-btn-sm" type="button" data-act="key-cancel" data-provider="' + id + '">\u53d6\u6d88</button></div></div>'
       : '';
+    const actionsSpanLast = actions.length % 2 === 0 && actions[0] === 'login';
     html += '<div class="wkbl-actions' + (actOpen ? ' open' : '') + '">' +
       '<button class="wkbl-actions-toggle" type="button" data-act="actions-toggle" data-provider="' + id + '" aria-expanded="' + actOpen + '">' +
         '<span>\u8d26\u53f7\u4e0e\u6a21\u578b\u64cd\u4f5c</span><span class="wkbl-actions-arrow">' + ic(actOpen ? 'chevron-down' : 'chevron-right', 12) + '</span>' +
       '</button>' +
-      (actOpen ? '<div class="wkbl-btns wkbl-actions-body">' + actions.map(actionBtn).join('') + keyBox + '</div>' : '') +
+      (actOpen ? '<div class="wkbl-actions-body"><div class="wkbl-actions-grid' + (actionsSpanLast ? ' is-span-last' : '') + '">' + actions.map(actionBtn).join('') + '</div>' + keyBox + '</div>' : '') +
       '</div>';
     html += '</div>';
 
     if (accounts.length === 0) {
       html += '<div class="wkbl-meta">' + (kind === 'workbuddy'
-        ? '\u8fd8\u6ca1\u6709\u8d26\u53f7\uff0c\u70b9\u51fb\u300c\u626b\u7801\u767b\u5f55\u300d\u6dfb\u52a0\u3002'
+        ? '\u8fd8\u6ca1\u6709\u8d26\u53f7\uff0c\u70b9\u51fb\u300c\u767b\u5f55\u300d\u6dfb\u52a0\u3002'
         : kind === 'trae'
           ? '\u70b9\u51fb\u300c\u6d4f\u89c8\u5668\u767b\u5f55\u300d\u5728\u6d4f\u89c8\u5668\u4e2d\u767b\u5f55\u6dfb\u52a0 Trae \u8d26\u53f7\uff1b\u6216\u5728 Trae IDE \u767b\u5f55\u540e\u70b9\u300c\u68c0\u6d4b\u767b\u5f55\u300d\u3002'
           : '\u8fd8\u6ca1\u6709\u68c0\u6d4b\u5230 API Key\uff1a\u5728 opencode \u4e2d\u767b\u5f55\u540e\u70b9\u300c\u68c0\u6d4b\u767b\u5f55\u300d\uff0c\u6216\u70b9\u300c\u66f4\u65b0\u5bc6\u94a5\u300d\u586b\u5165\u3002') + '</div>';
@@ -825,7 +869,6 @@
           ? '\u5728' + (ls.private ? '\u65e0\u75d5\u7a97\u53e3' : '\u6d4f\u89c8\u5668') + '\u5b8c\u6210 Trae \u6388\u6743\u540e\u4f1a\u6dfb\u52a0\u5e76\u5207\u6362\u8d26\u53f7\uff08\u672a\u6253\u5f00\u53ef\u590d\u5236\u4e0b\u65b9\u94fe\u63a5\uff09\u3002'
           : '\u5728\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00\u4e0b\u9762\u7684\u94fe\u63a5\u5b8c\u6210\u767b\u5f55\uff0c\u5b8c\u6210\u540e\u8fd9\u91cc\u4f1a\u81ea\u52a8\u66f4\u65b0\uff1a') + '</div>' +
         '<a class="wkbl-login-url" href="' + esc(ls.url) + '" target="_blank" rel="noopener">' + esc(ls.url) + '</a>' +
-        '<div class="wkbl-login-hint' + (ls.error ? ' error' : '') + '">' + (ls.error ? esc(ls.error) : '\u7b49\u5f85\u767b\u5f55\u2026') + '</div>' +
         (traeBox
           ? '<div class="wkbl-login-paste-row"><input class="wkbl-login-paste" type="text" value="' + esc(ls.paste || '') + '" placeholder="\u82e5\u672a\u81ea\u52a8\u5b8c\u6210\uff0c\u7c98\u8d34\u767b\u5f55\u540e\u6d4f\u89c8\u5668\u5730\u5740\u680f\u7684\u5b8c\u6574\u94fe\u63a5" spellcheck="false">' +
             '<button class="wkbl-btn wkbl-btn-sm" type="button" data-act="submit-callback" data-provider="' + id + '">\u5b8c\u6210\u767b\u5f55</button></div>'
@@ -912,17 +955,7 @@
     host.innerHTML = html;
     positionAcctMenu();
     positionCtxMenu();
-  }
-
-  function updateLoginHint(provider) {
-    if (provider !== activeTab) return;
-    const host = document.getElementById('wkbl-panel-host');
-    const ls = loginState[provider];
-    if (!host || !ls) return;
-    const hint = host.querySelector('.wkbl-login-hint');
-    if (!hint) return;
-    hint.textContent = ls.error || '等待登录…';
-    hint.classList.toggle('error', !!ls.error);
+    syncPanelNotices();
   }
 
   function repaintModelList(provider) {
@@ -1028,14 +1061,14 @@
       if (hint !== (ls.hint || '')) {
         ls.hint = hint;
         ls.error = hint;
-        updateLoginHint(provider);
+        if (hint) notifyOnce('login-hint:' + provider + ':' + hint, hint, true, 60000);
       }
       return;
     }
     clearInterval(ls.timer);
     if (r.error) {
       ls.error = String(r.error);
-      updateLoginHint(provider);
+      setToast(ls.error, true);
       setTimeout(() => {
         if (loginState[provider] === ls) {
           delete loginState[provider];
@@ -1488,6 +1521,8 @@
     chipEl: null,
     fetchedAt: 0,
     loadingSession: false,
+    loadingSid: '',
+    cache: {},
     bindings: {},
     active: [],
     bindingsAt: 0,
@@ -1496,19 +1531,25 @@
   let composerEnsureTimer = null;
 
   function composerSessionId() {
+    let side = '';
+    let route = '';
     try {
       const el = document.querySelector('.s-item.cur[data-session-id]');
       const sid = el && el.getAttribute('data-session-id');
-      if (sid && /^[A-Za-z0-9._-]+$/.test(sid)) return sid;
+      if (sid && /^[A-Za-z0-9._-]+$/.test(sid)) side = sid;
     } catch (e) { /* ignore */ }
     try {
       const m = String(location.pathname || '').match(/\/sessions\/([^/?#]+)/);
       if (m) {
         const sid = decodeURIComponent(m[1]);
-        if (/^[A-Za-z0-9._-]+$/.test(sid)) return sid;
+        if (/^[A-Za-z0-9._-]+$/.test(sid)) route = sid;
       }
     } catch (e) { /* ignore */ }
-    return '';
+    if (side && route && side !== route) {
+      if (composer.sessionId && side !== composer.sessionId) return side;
+      return route;
+    }
+    return route || side || '';
   }
 
   function modelPillText() {
@@ -1550,19 +1591,19 @@
   }
 
   function composerActiveProvider() {
-    const modelId = storeActiveModelId();
-    if (modelId) {
-      const prefix = modelId.split('/')[0];
-      if (allChannels().includes(prefix)) return prefix;
-    }
     const label = modelPillText();
     if (label && composer.labels.length) {
       const candidates = composer.labels.filter((x) => labelMatches(label, x.label));
       if (candidates.length) {
-        if (composer.lastProviderId && candidates.some((c) => c.providerId === composer.lastProviderId)) return composer.lastProviderId;
         const uniq = [...new Set(candidates.map((c) => c.providerId))];
         if (uniq.length === 1) return uniq[0];
+        if (composer.lastProviderId && candidates.some((c) => c.providerId === composer.lastProviderId)) return composer.lastProviderId;
       }
+    }
+    const modelId = storeActiveModelId();
+    if (modelId) {
+      const prefix = modelId.split('/')[0];
+      if (allChannels().includes(prefix)) return prefix;
     }
     return composer.lastProviderId || '';
   }
@@ -1702,6 +1743,37 @@
     return p && Array.isArray(p.accounts) ? p.accounts : [];
   }
 
+  function accountsForSession(sid) {
+    if (!sid) return null;
+    const cached = composer.cache[sid];
+    if (cached) return cached;
+    const rec = composer.bindings && typeof composer.bindings === 'object' ? composer.bindings[sid] : null;
+    if (rec && typeof rec === 'object') {
+      return {
+        accounts: rec.accounts && typeof rec.accounts === 'object' ? rec.accounts : {},
+        lastProviderId: rec.lastProviderId || '',
+        lastModel: rec.lastModel || '',
+      };
+    }
+    return null;
+  }
+
+  function applyBindingsToCurrentSession() {
+    const sid = composerSessionId();
+    if (!sid || sid !== composer.sessionId) return;
+    if (Date.now() - composer.fetchedAt <= 1500) return;
+    const known = accountsForSession(sid);
+    if (!known) return;
+    const nextAccounts = known.accounts || {};
+    const nextLast = known.lastProviderId || '';
+    if (JSON.stringify(nextAccounts) === JSON.stringify(composer.accounts) && nextLast === composer.lastProviderId) return;
+    composer.accounts = { ...nextAccounts };
+    composer.lastProviderId = nextLast;
+    syncExhaustedLabels();
+    paintComposerChip();
+    if (composer.open) renderComposerMenu();
+  }
+
   async function refreshComposerBindings(force) {
     if (composer.bindingsLoading) return;
     if (!force && Date.now() - composer.bindingsAt < 2500) return;
@@ -1711,6 +1783,7 @@
       composer.bindings = r && r.sessions && typeof r.sessions === 'object' ? r.sessions : {};
       composer.active = r && Array.isArray(r.active) ? r.active : [];
       composer.bindingsAt = Date.now();
+      applyBindingsToCurrentSession();
     } catch (e) { /* ignore */ } finally {
       composer.bindingsLoading = false;
     }
@@ -1876,6 +1949,7 @@
     composerEnsureTimer = setTimeout(() => {
       composerEnsureTimer = null;
       ensureComposerChip();
+      if (composerSessionId() !== composer.sessionId) refreshComposerSession(false).catch(() => {});
     }, 200);
   }
 
@@ -1907,7 +1981,6 @@
     const st = accountBadge(pid, account);
     let extra = '';
     if (!single) {
-      if (exhaustedFreeFor(pid, account.id).length) extra += '<span class="wkbl-cacct-tag bad">\u514d\u989d\u7528\u5c3d</span>';
       if (cr && !cr.error) extra += '<span class="wkbl-cacct-credit">' + fmtCredits(cr.total) + '</span>';
     }
     const kind = kindOf(pid);
@@ -2059,17 +2132,17 @@
         composer.accounts = (r && r.pending && r.pending.accounts) || {};
       }
       composer.fetchedAt = Date.now();
-      closeComposerMenu();
-      paintComposerChip();
       if (sid) {
-        if (accountId) {
-          const acc = providerAccounts(providerId).find((a) => a.id === accountId);
-          const nm = acc ? (acc.name || acc.id) : accountId.slice(0, 8);
-          setToast((FULL[providerId] || providerId) + ' 本会话使用：' + nm);
-        } else {
-          setToast((FULL[providerId] || providerId) + ' 已清除本会话账号绑定');
-        }
+        const prev = composer.cache[sid] || {};
+        composer.cache[sid] = {
+          accounts: { ...composer.accounts },
+          lastProviderId: composer.lastProviderId || prev.lastProviderId || '',
+          lastModel: prev.lastModel || '',
+        };
       }
+      closeComposerMenu();
+      syncExhaustedLabels();
+      paintComposerChip();
     } catch (e) {
       setToast(String((e && e.message) || e), true);
     } finally {
@@ -2077,35 +2150,57 @@
     }
   }
 
+  let composerSessionSeq = 0;
   async function refreshComposerSession(force) {
     const sid = composerSessionId();
-    if (composer.loadingSession) return;
-    if (!force && sid === composer.sessionId && Date.now() - composer.fetchedAt < 8000) return;
+    const changed = sid !== composer.sessionId;
+    if (changed) {
+      composer.sessionId = sid;
+      composer.fetchedAt = 0;
+      const known = accountsForSession(sid);
+      composer.accounts = known ? { ...known.accounts } : {};
+      composer.lastProviderId = known ? known.lastProviderId : '';
+      syncExhaustedLabels();
+      paintComposerChip();
+      if (composer.open) renderComposerMenu();
+      refreshComposerBindings(false).catch(() => {});
+    }
+    if (!force && !changed && sid === composer.sessionId && Date.now() - composer.fetchedAt < 8000) return;
+    if (composer.loadingSession && composer.loadingSid === sid && !force) return;
+    const seq = ++composerSessionSeq;
     composer.loadingSession = true;
+    composer.loadingSid = sid;
     try {
       if (!sid) {
         // Brand-new conversation: no session id yet. Show (and edit) the
         // pending selection that the first request of the new session inherits.
         const r = await api('/api/session-account');
-        if (composerSessionId()) return;
+        if (seq !== composerSessionSeq || composerSessionId() !== '') return;
         composer.sessionId = '';
         composer.accounts = (r && r.pending && r.pending.accounts) || {};
         composer.lastProviderId = '';
         composer.fetchedAt = Date.now();
+        syncExhaustedLabels();
         paintComposerChip();
         if (composer.open) renderComposerMenu();
         return;
       }
       const r = await api('/api/session-account?sessionId=' + encodeURIComponent(sid));
-      if (composerSessionId() !== sid) return;
+      if (seq !== composerSessionSeq || composerSessionId() !== sid) return;
       composer.sessionId = sid;
       composer.accounts = (r && r.accounts) || {};
       composer.lastProviderId = (r && r.lastProviderId) || '';
+      composer.cache[sid] = {
+        accounts: { ...composer.accounts },
+        lastProviderId: composer.lastProviderId,
+        lastModel: (r && r.lastModel) || '',
+      };
       composer.fetchedAt = Date.now();
+      syncExhaustedLabels();
       paintComposerChip();
       if (composer.open) renderComposerMenu();
     } catch (e) { /* bridge offline etc. */ } finally {
-      composer.loadingSession = false;
+      if (seq === composerSessionSeq) composer.loadingSession = false;
     }
   }
 
@@ -2176,10 +2271,34 @@
       if (e.key === 'Escape' && composer.open) closeComposerMenu();
     });
     try { composer.channel = new BroadcastChannel('wkbl-overlay'); } catch (e) { /* optional */ }
+    let lastRouteHref = location.href;
+    const checkRouteChange = () => {
+      if (location.href === lastRouteHref) return;
+      lastRouteHref = location.href;
+      if (composerSessionId() !== composer.sessionId) refreshComposerSession(false).catch(() => {});
+    };
+    try {
+      for (const method of ['pushState', 'replaceState']) {
+        const orig = history[method];
+        if (typeof orig !== 'function' || orig.__wkblWrapped) continue;
+        const wrapped = function (...args) {
+          const out = orig.apply(this, args);
+          setTimeout(checkRouteChange, 0);
+          return out;
+        };
+        wrapped.__wkblWrapped = true;
+        history[method] = wrapped;
+      }
+    } catch (e) { /* ignore */ }
+    window.addEventListener('popstate', () => setTimeout(checkRouteChange, 0));
     // Scope DOM observers to the composer area only; observing the whole page
     // reacted to every chat stream update.
     const composerObserver = new MutationObserver(() => { scheduleComposerEnsure(); });
-    const pillObserver = new MutationObserver(() => { paintComposerPillFree(); });
+    const pillObserver = new MutationObserver(() => {
+      paintComposerPillFree();
+      if (composerSessionId() !== composer.sessionId) refreshComposerSession(false).catch(() => {});
+      else paintComposerChip();
+    });
     let composerObsTarget = null;
     let pillObsTarget = null;
     bindComposerObservers = () => {
@@ -2207,6 +2326,7 @@
     window.addEventListener('scroll', () => { if (composer.open) renderComposerMenu(); }, true);
     composerTick();
     ensureComposerLabels().then(() => { paintComposerChip(); }).catch(() => {});
+    refreshComposerBindings(true).catch(() => {});
     refreshComposerSession(true).catch(() => {});
     setInterval(composerTick, 1500);
   }

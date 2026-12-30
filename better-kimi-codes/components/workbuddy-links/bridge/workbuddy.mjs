@@ -357,7 +357,7 @@ export async function createWorkBuddyProvider({ region, stateDir, log }) {
 
   async function refreshNow() {
     const credential = await store.current();
-    if (credential === undefined) throw new Error('workbuddy: 尚未登录，请先扫码登录。');
+    if (credential === undefined) throw new Error('workbuddy: 尚未登录，请先登录。');
     return store.refreshNow(credential);
   }
 
