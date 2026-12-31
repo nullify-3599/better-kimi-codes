@@ -639,7 +639,7 @@
     const freeQ = m.creditMultiplier === 0 ? freeQuotaEntry(id, curId, m.id) : null;
     const freeExhausted = !!(freeQ && freeQ.exhausted);
     let cls = label === 'FREE' ? 'free' : (label ? 'warn' : '');
-    let badgeText = label;
+    let badgeText = freeExhausted ? 'GONE' : label;
     let badgeTitle = '';
     if (m.creditMultiplier === 0 && freeQ) {
       const reset = freeQ.resetAtMs ? '\uff0c' + fmtReset(freeQ.resetAtMs) + ' \u91cd\u7f6e' : '';
@@ -1869,6 +1869,12 @@
 
   let pillFreePrefix = null;
   let pillFreeBusy = false;
+  function pillFreeExhausted(fullLabel) {
+    const hit = (composer.labels || []).find((x) => x.label === fullLabel || labelMatches(fullLabel, x.label));
+    if (!hit) return false;
+    const q = freeQuotaEntry(hit.providerId, effectiveAccountIdOf(hit.providerId), hit.modelId);
+    return !!(q && q.exhausted);
+  }
   function paintComposerPillFree() {
     if (pillFreeBusy) return;
     const el = document.querySelector('.composer .model-pill .mp-name');
@@ -1892,12 +1898,14 @@
         if (!s) {
           s = document.createElement('span');
           s.className = 'wkbl-pill-free';
-          s.textContent = 'FREE';
           el.appendChild(s);
         }
+        const label = pillFreeExhausted(raw) ? 'GONE' : 'FREE';
+        if (s.textContent !== label) s.textContent = label;
         pillFreePrefix = prefix;
       } else if (span && pillFreePrefix !== null && raw === pillFreePrefix) {
-        // 已拆分完成，保持现状
+        const label = pillFreeExhausted(pillFreePrefix + 'FREE') ? 'GONE' : 'FREE';
+        if (span.textContent !== label) span.textContent = label;
       } else {
         if (span) span.remove();
         pillFreePrefix = null;

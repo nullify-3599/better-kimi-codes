@@ -6,6 +6,11 @@
   window.__wkblOverlayHelper = true;
   const CMD_KEY = 'wkbl.overlay.cmd';
   const HIDE_RECENT_CSS = '.mqs-recent-scroll,.mqm-recent-scroll,.mqs-label:has(+ .mqs-recent-scroll),.mqm-label:has(+ .mqm-recent-scroll),.mqs-recent-scroll + .mqs-list,.mqm-recent-scroll + .mqm-divider{display:none !important;}';
+  // 新版客户端模型行改成两行（模型名 + 供应商副标题）。本插件已隐藏「最近使用」，
+  // 当前供应商分组又有分组标题，副标题纯属重复，收起为单行保持原版紧凑样式。
+  const SINGLE_LINE_CSS = '.mqm.browser-overlay-model-menu .mqm-provider{display:none !important;}'
+    + '.mqm.browser-overlay-model-menu .mqm-row--two-line{height:var(--mqm-row-height);padding-top:0;padding-bottom:0;align-items:center;}'
+    + '.mqm.browser-overlay-model-menu .mqm-row--two-line .mqm-trailing-icon{margin-top:0;}';
   // 浮层菜单默认带 scale(.97)+translateY(2px) 弹出过渡，文字会在 160ms 内
   // 缩放重排，观感像内容突然跳动；改为就地淡入，位置尺寸始终不变。
   const NO_POP_ANIM_CSS = '.browser-overlay-menu,.browser-overlay-menu.is-presented,.browser-overlay-menu.is-closing{transform:none !important;transition:opacity var(--duration-fast,.12s) var(--ease-out,cubic-bezier(.16,1,.3,1)) !important;will-change:opacity;}';
@@ -18,7 +23,7 @@
     + '.mqm.browser-overlay-model-menu .wkbl-ov-mult{flex:none;font-size:var(--text-xs,12px);color:var(--color-text-muted);white-space:nowrap;font-variant-numeric:tabular-nums;}'
     + '.mqm.browser-overlay-model-menu .wkbl-ov-mult.free{color:#ff3849;font-weight:600;}'
     + '.mqm.browser-overlay-model-menu .mqm-row:has(.wkbl-ov-mult.free.exhausted){background:color-mix(in srgb,#ff3849 14%,transparent);}'
-    + '.mqm.browser-overlay-model-menu .mqm-row:has(.wkbl-ov-mult.free.exhausted):hover{background:color-mix(in srgb,#ff3849 20%,transparent);}'
+    + '.mqm.browser-overlay-model-menu .mqm-row:has(.wkbl-ov-mult.free.exhausted):hover{background:var(--color-hover);}'
     + '.mqm.browser-overlay-model-menu .mqm-row:has(.wkbl-ov-mult.free.exhausted) .mqm-name{color:#e0344a;}'
     + '.mqm.browser-overlay-model-menu .wkbl-ov-mult.free.exhausted{color:#fff;background:#ff3849;padding:1px 5px;border-radius:999px;line-height:1.4;}'
     + '.mqm.browser-overlay-model-menu .mqm-row[aria-checked="true"],'
@@ -35,7 +40,7 @@
     if (document.getElementById('wkbl-hide-recent-css')) return;
     const style = document.createElement('style');
     style.id = 'wkbl-hide-recent-css';
-    style.textContent = HIDE_RECENT_CSS + NO_POP_ANIM_CSS + WIDE_MENU_CSS;
+    style.textContent = HIDE_RECENT_CSS + SINGLE_LINE_CSS + NO_POP_ANIM_CSS + WIDE_MENU_CSS;
     (document.head || document.documentElement).appendChild(style);
   };
   if (document.head) injectStyle();
@@ -101,7 +106,11 @@
       const nameEl = split ? split.querySelector('.wkbl-ov-name') : null;
       const name = nameEl ? (nameEl.textContent || '').trim() : '';
       const on = !!mult && !!name && (exhaustedNames.has(name) || exhaustedNames.has(name + ' · FREE'));
-      if (mult) mult.classList.toggle('exhausted', on);
+      if (mult) {
+        mult.classList.toggle('exhausted', on);
+        const label = on ? 'GONE' : 'FREE';
+        if (mult.textContent !== label) mult.textContent = label;
+      }
     }
   }
 

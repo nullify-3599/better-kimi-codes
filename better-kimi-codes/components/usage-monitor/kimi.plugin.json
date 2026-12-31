@@ -1,6 +1,6 @@
 {
   "name": "usage-monitor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Kimi Code 用量监控：左侧侧栏展示总用量统计，会话顶部工具栏「本会话」图标按钮点击弹出当前会话用量弹层",
   "keywords": [
     "usage",

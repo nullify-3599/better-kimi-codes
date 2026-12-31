@@ -1,6 +1,6 @@
 {
   "name": "better-kimi-codes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "better-kimi-codes：统一控制面板启停用量监控、平台聚合、增强预览，并从 GitHub 仓库检查与安装更新",
   "keywords": ["hub", "usage", "workbuddy", "trae", "preview", "panel", "update"],
   "license": "MIT",
