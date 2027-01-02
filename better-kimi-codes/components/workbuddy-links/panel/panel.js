@@ -3,17 +3,19 @@
   window.__wkblPanelStarted = true;
 
   const BASE = 'http://127.0.0.1:18931';
+  const IMAGE_TAB = 'image';
   const FALLBACK_PLATFORMS = [
     { id: 'workbuddy', label: 'WorkBuddy', channels: ['workbuddy-cn', 'workbuddy-global'] },
     { id: 'trae', label: 'Trae', channels: ['trae-cn'] },
     { id: 'opencode', label: 'OpenCode', channels: ['opencode', 'opencode-go'] },
     { id: 'amd', label: 'AMD Token Factory', channels: ['amd'] },
+    { id: IMAGE_TAB, label: '生图', channels: [IMAGE_TAB] },
   ];
-  const ALL_CHANNELS = FALLBACK_PLATFORMS.flatMap((p) => p.channels);
-  const SHORT = { 'workbuddy-cn': '国内', 'workbuddy-global': '国际', 'trae-cn': 'Trae', opencode: 'OpenCode', 'opencode-go': 'Go', amd: 'AMD' };
+  const ALL_CHANNELS = FALLBACK_PLATFORMS.flatMap((p) => p.channels).filter((id) => id !== IMAGE_TAB);
+  const SHORT = { 'workbuddy-cn': '国内', 'workbuddy-global': '国际', 'trae-cn': 'Trae', opencode: 'OpenCode', 'opencode-go': 'Go', amd: 'AMD', image: '生图' };
   const FULL = {
     'workbuddy-cn': 'WorkBuddy 国内', 'workbuddy-global': 'WorkBuddy 国际', 'trae-cn': 'Trae 国内',
-    opencode: 'OpenCode', 'opencode-go': 'OpenCode Go', amd: 'AMD Token Factory',
+    opencode: 'OpenCode', 'opencode-go': 'OpenCode Go', amd: 'AMD Token Factory', image: '生图',
   };
 
   const IC_PATHS = {
@@ -49,9 +51,9 @@
   let online = false;
   let lastError = '';
   let platforms = FALLBACK_PLATFORMS;
-  const allChannels = () => platforms.flatMap((p) => p.channels);
+  const allChannels = () => platforms.flatMap((p) => p.channels).filter((id) => id !== IMAGE_TAB);
   const channelPref = readPref('wkbl.tab', '');
-  let activeTab = ALL_CHANNELS.includes(channelPref) ? channelPref : ALL_CHANNELS[0];
+  let activeTab = (ALL_CHANNELS.includes(channelPref) || channelPref === IMAGE_TAB) ? channelPref : ALL_CHANNELS[0];
   let activePlatform = (FALLBACK_PLATFORMS.find((p) => p.channels.includes(activeTab)) || FALLBACK_PLATFORMS[0]).id;
   let collapsed = readPref('wkbl.collapsed', '1') === '1';
   let openMenu = null;
@@ -96,6 +98,10 @@
   let checkinSig = '';
   let checkinLoading = false;
   let checkinRunning = false;
+  let imageData = null;
+  let imageLoading = false;
+  let imageError = '';
+  let imageSaving = '';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -372,7 +378,12 @@
         status = s;
         if (Array.isArray(s.platforms) && s.platforms.length) platforms = s.platforms;
         const chans = allChannels();
-        if (!chans.includes(activeTab)) activeTab = chans[0] || activeTab;
+        const hasImagePlatform = platforms.some((p) => p.channels.includes(IMAGE_TAB));
+        if (activeTab === IMAGE_TAB) {
+          if (!hasImagePlatform) activeTab = chans[0] || activeTab;
+        } else if (!chans.includes(activeTab)) {
+          activeTab = chans[0] || activeTab;
+        }
         const pf = platforms.find((p) => p.channels.includes(activeTab));
         if (pf) activePlatform = pf.id;
         online = true;
@@ -538,6 +549,7 @@
 
   function headerSummary() {
     if (!status) return '';
+    if (activeTab === IMAGE_TAB) return '\u751f\u56fe \u00b7 \u6a21\u578b\u9009\u62e9';
     const p = (status.providers || {})[activeTab];
     const accounts = (p && p.accounts) || [];
     const cur = accounts.find((a) => a.selected === true) || accounts[0];
@@ -934,6 +946,83 @@
     menu.style.width = width + 'px';
   }
 
+  const IMAGE_CHANNELS = ['workbuddy-global', 'workbuddy-cn'];
+  const IMAGE_GROUPS = [
+    { key: 'generate', tag: 'text-to-image', title: '\u6587\u751f\u56fe' },
+    { key: 'edit', tag: 'image-to-image', title: '\u6539\u56fe' },
+  ];
+
+  function imageModelRowHtml(group, m, selected) {
+    const isSelected = selected === m.id;
+    const displayName = String(m.name || m.id).replace(/\s*[（(]无水印[）)]\s*/g, '');
+    const noWatermark = /无水印/.test(String(m.name || '')) || m.id === 'hunyuan-image-v3.0';
+    const badge = noWatermark ? '<span class="wkbl-image-badge">\u65e0\u6c34\u5370</span>' : '';
+    return '<button class="wkbl-image-row' + (isSelected ? ' on' : '') + '" type="button" data-act="image-pick" data-kind="' + esc(group.key) + '" data-model="' + esc(m.id) + '" aria-pressed="' + (isSelected ? 'true' : 'false') + '" title="' + esc(displayName + ' \u00b7 ' + m.id) + '"' + (imageSaving === group.key ? ' disabled' : '') + '>' +
+      '<span class="wkbl-image-name">' + esc(displayName) + '</span>' + badge + '</button>';
+  }
+
+  function imagePanelHtml() {
+    const onlyNote = '<div class="wkbl-image-only">\u53ea\u652f\u6301 WorkBuddy \u6e20\u9053</div>';
+    let html = '<div class="wkbl-image">' +
+      '<div class="wkbl-image-head"><span class="wkbl-label">\u751f\u56fe\u6a21\u578b</span>' +
+      '<button class="wkbl-icon-btn" type="button" data-act="image-refresh" title="\u5237\u65b0\u751f\u56fe\u6a21\u578b" aria-label="\u5237\u65b0\u751f\u56fe\u6a21\u578b"' + (imageLoading ? ' disabled' : '') + '>' + ic('refresh', 13) + '</button></div>';
+    if (imageLoading && !imageData) return html + '<div class="wkbl-meta">\u52a0\u8f7d\u4e2d\u2026</div>' + onlyNote + '</div>';
+    if (imageError && !imageData) {
+      return html + '<div class="wkbl-meta bad">' + esc(imageError) + '</div><div class="wkbl-btns"><button class="wkbl-btn wkbl-btn-sm" type="button" data-act="image-refresh">\u91cd\u8bd5</button></div>' + onlyNote + '</div>';
+    }
+    if (!imageData) return html + onlyNote + '</div>';
+    const defaults = imageData.defaults || {};
+    const providersData = imageData.providers || {};
+    let anyModels = false;
+    for (const group of IMAGE_GROUPS) {
+      const selected = defaults[group.key] || '';
+      const availableIds = [];
+      const blocks = [];
+      for (const pid of IMAGE_CHANNELS) {
+        const entry = providersData[pid];
+        if (!entry) continue;
+        const label = FULL[pid] || pid;
+        if (!entry.ok) {
+          const reason = String(entry.error || '\u4e0d\u53ef\u7528');
+          const short = /\u5c1a\u672a\u767b\u5f55/.test(reason) ? '\u672a\u767b\u5f55' : reason;
+          blocks.push('<div class="wkbl-image-channel"><span class="wkbl-image-ch-name">' + esc(label) + '</span><span class="wkbl-image-ch-state bad" title="' + esc(reason) + '">' + esc(short) + '</span></div>');
+          continue;
+        }
+        const models = (Array.isArray(entry.models) ? entry.models : []).filter((m) => Array.isArray(m.tags) && m.tags.includes(group.tag));
+        if (!models.length) continue;
+        anyModels = true;
+        for (const m of models) availableIds.push(m.id);
+        blocks.push('<div class="wkbl-image-channel"><span class="wkbl-image-ch-name">' + esc(label) + '</span></div>' +
+          models.map((m) => imageModelRowHtml(group, m, selected)).join(''));
+      }
+      html += '<div class="wkbl-image-group"><div class="wkbl-image-group-title">' + esc(group.title) + '</div>';
+      if (selected && !availableIds.includes(selected)) {
+        html += '<div class="wkbl-image-warn">\u5f53\u524d\u9ed8\u8ba4 ' + esc(selected) + ' \u4e0d\u53ef\u7528\uff0c\u5c06\u56de\u9000\u6e20\u9053\u9ed8\u8ba4\u6a21\u578b</div>';
+      }
+      html += blocks.length ? blocks.join('') : '<div class="wkbl-meta">\u6682\u65e0\u53ef\u7528\u6a21\u578b</div>';
+      html += '</div>';
+    }
+    if (imageError) html += '<div class="wkbl-meta bad">\u5237\u65b0\u5931\u8d25\uff1a' + esc(imageError) + '</div>';
+    if (!anyModels) html += '<div class="wkbl-meta">\u8bf7\u5148\u5728 WorkBuddy \u9875\u767b\u5f55\u8d26\u53f7\u3002</div>';
+    return html + onlyNote + '</div>';
+  }
+
+  async function loadImageModels(force) {
+    if (imageLoading) return;
+    if (imageData && !force) return;
+    imageLoading = true;
+    imageError = '';
+    if (canAutoRender()) render();
+    try {
+      imageData = await api('/api/images/models');
+    } catch (e) {
+      imageError = String((e && e.message) || e);
+    } finally {
+      imageLoading = false;
+      if (canAutoRender()) render();
+    }
+  }
+
   function render() {
     const host = document.getElementById('wkbl-panel-host');
     if (!host) return;
@@ -948,7 +1037,9 @@
       } else if (!status) {
         html += '<div class="wkbl-offline">加载中…</div>';
       } else {
-        html += platformTabsHtml() + channelTabsHtml() + providerHtml(activeTab);
+        html += platformTabsHtml();
+        if (activePlatform === IMAGE_TAB) html += imagePanelHtml();
+        else html += channelTabsHtml() + providerHtml(activeTab);
       }
     }
     html += ctxMenuHtml();
@@ -956,6 +1047,7 @@
     positionAcctMenu();
     positionCtxMenu();
     syncPanelNotices();
+    if (!collapsed && online && status && activePlatform === IMAGE_TAB && !imageError) loadImageModels(false).catch(() => {});
   }
 
   function repaintModelList(provider) {
@@ -1176,7 +1268,10 @@
       platformOpen = false;
       if (!pf) { render(); return; }
       activePlatform = pf.id;
-      if (!pf.channels.includes(activeTab)) {
+      if (pf.id === IMAGE_TAB) {
+        activeTab = IMAGE_TAB;
+        writePref('wkbl.tab', activeTab);
+      } else if (!pf.channels.includes(activeTab)) {
         activeTab = pf.channels[0];
         writePref('wkbl.tab', activeTab);
       }
@@ -1184,7 +1279,29 @@
       actionsOpen = '';
       keyOpen = '';
       render();
-      refreshCredits(activeTab).catch(() => {});
+      if (pf.id === IMAGE_TAB) loadImageModels(false).catch(() => {});
+      else refreshCredits(activeTab).catch(() => {});
+      return;
+    }
+    if (act === 'image-refresh') {
+      await loadImageModels(true);
+      return;
+    }
+    if (act === 'image-pick') {
+      const kind = btn.getAttribute('data-kind') || '';
+      const model = btn.getAttribute('data-model') || '';
+      if (!kind || !model || imageSaving) return;
+      imageSaving = kind;
+      try {
+        const r = await api('/api/images/defaults', { method: 'POST', body: JSON.stringify({ [kind]: model }) });
+        if (r && r.defaults) imageData = { ...(imageData || {}), defaults: r.defaults };
+        setToast((kind === 'edit' ? '已设为默认改图模型：' : '已设为默认生图模型：') + model);
+      } catch (e) {
+        setToast('保存失败：' + String((e && e.message) || e), true);
+      } finally {
+        imageSaving = '';
+        if (canAutoRender()) render();
+      }
       return;
     }
     if (act === 'tab') {
@@ -2027,6 +2144,7 @@
     const isOn = (pid, aid) => pid === active && aid === activeAccountId;
     let html = '<div class="wkbl-cacct-menu-head">\u672c\u4f1a\u8bdd\u4f7f\u7528\u8d26\u53f7</div>';
     for (const pf of platforms) {
+      if (pf.id === IMAGE_TAB) continue;
       html += '<div class="wkbl-cacct-group"><div class="wkbl-cacct-group-title">' + esc(pf.label) + '</div>';
       for (const pid of pf.channels) {
         const ui = providerUi(pid);

@@ -109,7 +109,6 @@ function newWireState() {
     partialBuf: null,
     records: [],
     stepEnds: [],
-    turns: 0,
     durationMs: 0,
     toolCalls: 0,
     lastTime: 0,
@@ -143,13 +142,10 @@ function consumeLine(state, raw) {
         model: ev.model || null,
         turnId: ev.turnId ?? null,
         step: ev.step ?? null,
-        ttftMs: Number.isFinite(ev.llmFirstTokenLatencyMs) ? ev.llmFirstTokenLatencyMs : null,
-        streamMs: Number.isFinite(ev.llmStreamDurationMs) ? ev.llmStreamDurationMs : null,
       });
       state.dirty = true;
     } else if (ev.type === 'tool.call') state.toolCalls += 1;
   } else if (o.type === 'turn.ended') {
-    state.turns += 1;
     if (Number.isFinite(o.durationMs)) state.durationMs += o.durationMs;
   }
 }
@@ -181,8 +177,6 @@ function rebuildSteps(state) {
       time: se.time || rec?.time || 0,
       turnId: se.turnId,
       step: se.step,
-      ttftMs: se.ttftMs,
-      streamMs: se.streamMs,
     });
   }
   for (let i = 0; i < records.length; i += 1) {
@@ -195,8 +189,6 @@ function rebuildSteps(state) {
       time: r.time,
       turnId: null,
       step: null,
-      ttftMs: null,
-      streamMs: null,
     });
   }
   steps.sort((a, b) => a.time - b.time);
@@ -279,7 +271,6 @@ function parseAgentWire(file) {
   if (state.dirty || !state.steps) rebuildSteps(state);
   return {
     steps: state.steps,
-    turns: state.turns,
     durationMs: state.durationMs,
     toolCalls: state.toolCalls,
     lastTime: state.lastTime,
@@ -333,14 +324,13 @@ function loadSession(dir, projectId, sizes) {
   const stepsAll = [];
   const modelMap = new Map();
   const agents = [];
-  let turns = 0;
   let durationMs = 0;
   let toolCalls = 0;
   let lastTime = 0;
   for (const agentId of agentIds) {
     const parsed = parseAgentWire(path.join(agentsDir, agentId, 'wire.jsonl'));
     if (!parsed) continue;
-    if (!parsed.steps.length && !parsed.turns) continue;
+    if (!parsed.steps.length && !(parsed.durationMs > 0)) continue;
     const aUsage = zeroUsage();
     for (const s of parsed.steps) {
       addUsage(aUsage, s.usage);
@@ -350,31 +340,16 @@ function loadSession(dir, projectId, sizes) {
       addUsage(modelMap.get(key), s.usage);
       stepsAll.push({ ...s, agent: agentId });
     }
-    turns += parsed.turns;
     durationMs += parsed.durationMs;
     toolCalls += parsed.toolCalls;
     lastTime = Math.max(lastTime, parsed.lastTime);
-    agents.push({ agentId, stepCount: parsed.steps.length, turns: parsed.turns, usage: aUsage });
+    agents.push({ agentId, usage: aUsage });
   }
   stepsAll.sort((a, b) => a.time - b.time);
   const lastStep = stepsAll[stepsAll.length - 1] || null;
   const lastModel = lastStep?.model || null;
   const maxContextTokens = resolveContextSize(lastModel, lastStep?.modelShort, sizes);
   const lastContextTokens = lastStep ? lastStep.usage.input : 0;
-  let ttftSum = 0;
-  let ttftCount = 0;
-  let streamMs = 0;
-  let streamOut = 0;
-  for (const s of stepsAll) {
-    if (Number.isFinite(s.ttftMs) && s.ttftMs > 0) {
-      ttftSum += s.ttftMs;
-      ttftCount += 1;
-    }
-    if (Number.isFinite(s.streamMs) && s.streamMs > 0) {
-      streamMs += s.streamMs;
-      streamOut += s.usage.output;
-    }
-  }
   const cwd = String(state.cwd || '');
   const summary = {
     id,
@@ -386,8 +361,6 @@ function loadSession(dir, projectId, sizes) {
     updatedAt: Number(state.updatedAt) || lastTime || 0,
     usage,
     cacheRate: cacheRate(usage),
-    turns,
-    stepCount: stepsAll.length,
     toolCalls,
     agents,
     models: [...modelMap.entries()]
@@ -397,8 +370,6 @@ function loadSession(dir, projectId, sizes) {
     lastContextTokens,
     maxContextTokens,
     contextPct: maxContextTokens ? lastContextTokens / maxContextTokens : null,
-    avgTtftMs: ttftCount ? Math.round(ttftSum / ttftCount) : null,
-    tokPerSec: streamMs > 0 ? Math.round((streamOut / (streamMs / 1000)) * 10) / 10 : null,
     durationMs,
     lastTime,
   };
@@ -469,9 +440,6 @@ export function collectSessionDetail(id) {
     turnId: st.turnId,
     step: st.step,
     usage: st.usage,
-    ttftMs: st.ttftMs,
-    streamMs: st.streamMs,
-    speed: Number.isFinite(st.streamMs) && st.streamMs > 0 ? Math.round((st.usage.output / (st.streamMs / 1000)) * 10) / 10 : null,
   }));
   return { ...s, steps };
 }
@@ -493,42 +461,23 @@ export function collectSummary() {
   const totals = zeroUsage();
   const byModelMap = new Map();
   const byDayMap = new Map();
-  let turns = 0;
-  let stepTotal = 0;
   let durationMs = 0;
   let toolCalls = 0;
-  let ttftSum = 0;
-  let ttftCount = 0;
-  let streamMs = 0;
-  let streamOut = 0;
   for (const s of sessions) {
     addUsage(totals, s.usage);
-    turns += s.turns;
-    stepTotal += s.stepCount;
     durationMs += s.durationMs;
     toolCalls += s.toolCalls;
     for (const m of s.models) {
-      if (!byModelMap.has(m.model)) byModelMap.set(m.model, { model: m.model, usage: zeroUsage(), sessions: 0, steps: 0 });
+      if (!byModelMap.has(m.model)) byModelMap.set(m.model, { model: m.model, usage: zeroUsage(), sessions: 0 });
       const b = byModelMap.get(m.model);
       addUsage(b.usage, m.usage);
       b.sessions += 1;
     }
     for (const st of stepsById.get(s.id) || []) {
-      if (st.model && byModelMap.has(st.model)) byModelMap.get(st.model).steps += 1;
-      if (Number.isFinite(st.ttftMs) && st.ttftMs > 0) {
-        ttftSum += st.ttftMs;
-        ttftCount += 1;
-      }
-      if (Number.isFinite(st.streamMs) && st.streamMs > 0) {
-        streamMs += st.streamMs;
-        streamOut += st.usage.output;
-      }
       if (!st.time) continue;
       const key = dayKey(st.time);
-      if (!byDayMap.has(key)) byDayMap.set(key, { date: key, usage: zeroUsage(), steps: 0 });
-      const d = byDayMap.get(key);
-      addUsage(d.usage, st.usage);
-      d.steps += 1;
+      if (!byDayMap.has(key)) byDayMap.set(key, { date: key, usage: zeroUsage() });
+      addUsage(byDayMap.get(key).usage, st.usage);
     }
   }
   const now = new Date();
@@ -537,14 +486,14 @@ export function collectSummary() {
     const key = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i).getTime());
     const hit = byDayMap.get(key);
     days.push(hit
-      ? { date: key, usage: hit.usage, steps: hit.steps, cacheRate: cacheRate(hit.usage) }
-      : { date: key, usage: zeroUsage(), steps: 0, cacheRate: 0 });
+      ? { date: key, usage: hit.usage, cacheRate: cacheRate(hit.usage) }
+      : { date: key, usage: zeroUsage(), cacheRate: 0 });
   }
   const heatmap = [];
   for (let i = 90; i >= 0; i -= 1) {
     const key = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i).getTime());
     const hit = byDayMap.get(key);
-    heatmap.push({ date: key, total: hit ? hit.usage.total : 0, steps: hit ? hit.steps : 0 });
+    heatmap.push({ date: key, total: hit ? hit.usage.total : 0 });
   }
   const activeList = readActive();
   const ids = new Set(sessions.map((s) => s.id));
@@ -562,15 +511,11 @@ export function collectSummary() {
     totals: {
       usage: totals,
       cacheRate: cacheRate(totals),
-      turns,
-      steps: stepTotal,
       toolCalls,
       sessions: sessions.length,
       durationMs,
-      avgTtftMs: ttftCount ? Math.round(ttftSum / ttftCount) : null,
-      tokPerSec: streamMs > 0 ? Math.round((streamOut / (streamMs / 1000)) * 10) / 10 : null,
     },
-    today: { date: today.date, usage: today.usage, steps: today.steps, cacheRate: today.cacheRate },
+    today: { date: today.date, usage: today.usage, cacheRate: today.cacheRate },
     days,
     heatmap,
     byModel: [...byModelMap.values()].sort((a, b) => b.usage.total - a.usage.total),

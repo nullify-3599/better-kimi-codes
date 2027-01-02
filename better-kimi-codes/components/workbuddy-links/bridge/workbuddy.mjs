@@ -410,6 +410,100 @@ export async function createWorkBuddyProvider({ region, stateDir, log }) {
     }
   }
 
+  // ------------------------------------------------------------ 图片生成
+  // 复用 connector 的媒体模型目录与生图 / 改图客户端（WorkBuddy 上游
+  // /v2/images/generations、/v2/images/edits），按当前选中账号计费。
+  const IMAGE_TAG_T2I = 'text-to-image';
+  const IMAGE_TAG_I2I = 'image-to-image';
+  const IMAGE_MODEL_NO_WATERMARK = 'hunyuan-image-v3.0';
+  const DEFAULT_IMAGE_MODEL = { cn: 'hunyuan-image-alpha', global: 'hy-image-3.5' };
+
+  function imageError(code, message) {
+    const error = new Error(message);
+    error.code = code;
+    return error;
+  }
+
+  async function imageCredential(accountId) {
+    const list = await accounts().catch(() => []);
+    let aid = accountId && list.some((a) => a.id === accountId) ? accountId : '';
+    if (!aid) {
+      const selected = list.find((a) => a.selected);
+      aid = selected ? selected.id : (list[0] ? list[0].id : '');
+    }
+    let credential = null;
+    if (aid) credential = await store.credentialForUse(aid).catch(() => null);
+    if (!credential) credential = await store.current().catch(() => null);
+    if (!credential) {
+      throw imageError('NO_ACCOUNT', `workbuddy-${region}: 尚未登录账号，请先在「平台聚合」面板登录 WorkBuddy。`);
+    }
+    return { credential, accountId: aid || workbuddyAccountId(credential) };
+  }
+
+  async function imageModelList(accountId) {
+    const { credential, accountId: aid } = await imageCredential(accountId);
+    const raw = await client.fetchMediaModels(credential);
+    const models = (Array.isArray(raw) ? raw : [])
+      .filter((m) => Array.isArray(m.tags) && (m.tags.includes(IMAGE_TAG_T2I) || m.tags.includes(IMAGE_TAG_I2I)))
+      .map((m) => ({ id: m.id, name: m.name || m.id, tags: m.tags.filter((t) => t === IMAGE_TAG_T2I || t === IMAGE_TAG_I2I) }));
+    // 国内区官方 CLI 写死的无水印文生图模型（目录里没有它；只能文生图，改图会被上游静默忽略输入图）。
+    if (region === 'cn' && models.some((m) => m.tags.includes(IMAGE_TAG_T2I)) && !models.some((m) => m.id === IMAGE_MODEL_NO_WATERMARK)) {
+      models.push({ id: IMAGE_MODEL_NO_WATERMARK, name: 'Hunyuan Image v3.0', tags: [IMAGE_TAG_T2I] });
+    }
+    return { accountId: aid, models };
+  }
+
+  async function pickImageModel(tag, requested, accountId) {
+    const wanted = requested ? String(requested).trim() : '';
+    const { models } = await imageModelList(accountId);
+    if (wanted) {
+      const hit = models.find((m) => m.id === wanted);
+      if (!hit) {
+        throw imageError('INVALID_ARGS', `未知的媒体模型 ${wanted}；可用模型：${models.map((m) => m.id).join('、') || '（无）'}`);
+      }
+      if (!hit.tags.includes(tag)) {
+        const usable = models.filter((m) => m.tags.includes(tag)).map((m) => m.id).join('、') || '（无）';
+        throw imageError('INVALID_ARGS', `模型 ${wanted} 不支持该操作（需要 ${tag}）；可用模型：${usable}`);
+      }
+      return wanted;
+    }
+    const first = models.find((m) => m.tags.includes(tag));
+    return first ? first.id : DEFAULT_IMAGE_MODEL[region];
+  }
+
+  async function generateImage({ prompt, model, size, accountId, signal } = {}) {
+    const text = String(prompt || '').trim();
+    if (!text) throw imageError('INVALID_ARGS', '缺少 prompt');
+    const { credential, accountId: aid } = await imageCredential(accountId);
+    const modelId = await pickImageModel(IMAGE_TAG_T2I, model, aid);
+    const result = await client.generateImage(credential, {
+      model: modelId,
+      prompt: text,
+      ...(size ? { size: String(size) } : {}),
+    }, signal);
+    if (result && typeof result.credit === 'number') creditsCache = { at: 0, accounts: null };
+    log(`workbuddy-${region}: image generated model=${modelId} account=${String(aid).slice(0, 8)} credit=${result && result.credit != null ? result.credit : '?'}`);
+    return { providerId, region, accountId: aid, model: modelId, ...result };
+  }
+
+  async function editImage({ prompt, model, size, image, accountId, signal } = {}) {
+    const text = String(prompt || '').trim();
+    if (!text) throw imageError('INVALID_ARGS', '缺少 prompt');
+    const images = Array.isArray(image) ? image.filter((x) => typeof x === 'string' && x.trim() !== '') : [];
+    if (!images.length) throw imageError('INVALID_ARGS', '缺少输入图：image 需为 data URL 数组');
+    const { credential, accountId: aid } = await imageCredential(accountId);
+    const modelId = await pickImageModel(IMAGE_TAG_I2I, model, aid);
+    const result = await client.editImage(credential, {
+      model: modelId,
+      prompt: text,
+      image: images,
+      ...(size ? { size: String(size) } : {}),
+    }, signal);
+    if (result && typeof result.credit === 'number') creditsCache = { at: 0, accounts: null };
+    log(`workbuddy-${region}: image edited model=${modelId} account=${String(aid).slice(0, 8)} credit=${result && result.credit != null ? result.credit : '?'}`);
+    return { providerId, region, accountId: aid, model: modelId, ...result };
+  }
+
   return {
     providerId,
     region,
@@ -431,5 +525,8 @@ export async function createWorkBuddyProvider({ region, stateDir, log }) {
     loginPoll,
     status,
     credits,
+    mediaModels: imageModelList,
+    generateImage,
+    editImage,
   };
 }

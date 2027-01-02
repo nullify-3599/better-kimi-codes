@@ -190,8 +190,7 @@
     const ctx = s.contextPct;
     const ctxW = ctx == null ? 0 : Math.max(0, Math.min(1, ctx)) * 100;
     const ctxColor = colorForPct(ctx);
-    const sig = [s.id, s.updatedAt, u.total, u.input, u.output, s.cacheRate, ctx, s.lastContextTokens,
-      s.avgTtftMs, s.tokPerSec, s.turns, s.stepCount, ok].join('|');
+    const sig = [s.id, s.updatedAt, u.total, u.input, u.output, s.cacheRate, ctx, s.lastContextTokens, ok].join('|');
     if (sig === lastPopSig && pop.innerHTML) return;
     lastPopSig = sig;
 
@@ -213,11 +212,6 @@
         '<div class="umon-tile-val" style="color:' + ctxColor + '">' + fmtPct(ctx) + '</div>' +
         '<div class="umon-sp-ctxbar"><i style="width:' + ctxW.toFixed(1) + '%;background:' + ctxColor + '"></i></div>' +
       '</div>' +
-      '</div>';
-    html += '<div class="umon-line">' +
-      '<span>首 token ' + (s.avgTtftMs != null ? s.avgTtftMs + 'ms' : '—') + '</span>' +
-      '<span>' + (s.tokPerSec != null ? s.tokPerSec + ' tok/s' : '— tok/s') + '</span>' +
-      '<span>' + num(s.turns) + ' 轮 · ' + num(s.stepCount) + ' 步</span>' +
       '</div>';
     pop.innerHTML = html;
   }
@@ -256,11 +250,6 @@
       tile('输出', fmtTokens(u.output), '累计输出 Token') +
       tile('今日', fmtTokens(today), '今日累计 Token') +
       tile('会话', String(t.sessions), '会话总数') +
-      '</div>';
-    html += '<div class="umon-line">' +
-      '<span>首 token ' + (t.avgTtftMs != null ? t.avgTtftMs + 'ms' : '—') + '</span>' +
-      '<span>' + (t.tokPerSec != null ? t.tokPerSec + ' tok/s' : '— tok/s') + '</span>' +
-      '<span>' + t.turns + ' 轮 · ' + t.steps + ' 步</span>' +
       '</div>';
 
     const days = Array.isArray(summary.days) ? summary.days.slice(-7) : [];

@@ -14,7 +14,7 @@ const VERSION_FILE = path.join(REPO_ROOT, 'version.json');
 const HUB_MANIFEST = path.join(REPO_ROOT, 'better-kimi-codes', 'kimi.plugin.json');
 const CHANGELOG = path.join(REPO_ROOT, 'CHANGELOG.md');
 const LEVELS = ['patch', 'minor', 'major'];
-const COMPONENT_IDS = ['usage-monitor', 'workbuddy-links', 'preview-plus', 'capability-viewer'];
+const COMPONENT_IDS = ['usage-monitor', 'workbuddy-links', 'preview-plus'];
 
 function parseArgs(argv) {
   const out = { level: '', components: [], message: '', noPush: false };

@@ -27,8 +27,8 @@ const detail = pickId ? collectSessionDetail(pickId) : null;
 const lines = [];
 lines.push(`全局累计：${fmt(sum.totals.usage.total)} tokens（输入 ${fmt(sum.totals.usage.input)} · 输出 ${fmt(sum.totals.usage.output)}）`);
 lines.push(`缓存命中率：${pct(sum.totals.cacheRate)}（缓存读 ${fmt(sum.totals.usage.inputCacheRead)} · 写入 ${fmt(sum.totals.usage.inputCacheCreation)}）`);
-lines.push(`今日用量：${fmt(sum.today.usage.total)} tokens · ${sum.today.steps} 步 · ${sum.today.date}`);
-lines.push(`会话 ${sum.totals.sessions} 个 · 轮次 ${sum.totals.turns} · 步骤 ${sum.totals.steps} · 平均首 token ${sum.totals.avgTtftMs != null ? `${sum.totals.avgTtftMs}ms` : '--'} · 速度 ${sum.totals.tokPerSec != null ? `${sum.totals.tokPerSec} tok/s` : '--'}`);
+lines.push(`今日用量：${fmt(sum.today.usage.total)} tokens · ${sum.today.date}`);
+lines.push(`会话 ${sum.totals.sessions} 个`);
 if (detail) {
   const u = detail.usage;
   lines.push('');
@@ -36,8 +36,7 @@ if (detail) {
   lines.push(`  模型：${detail.lastModel || '--'}`);
   lines.push(`  用量：${fmt(u.total)} tokens（输入 ${fmt(u.input)} · 输出 ${fmt(u.output)}）`);
   lines.push(`  缓存命中率：${pct(detail.cacheRate)} · 上下文占用：${pct(detail.contextPct)}（${detail.lastContextTokens || 0} / ${detail.maxContextTokens || '--'}）`);
-  lines.push(`  轮次 ${detail.turns} · 步骤 ${detail.stepCount} · 工具 ${detail.toolCalls} · 时长 ${dur(detail.durationMs)}`);
-  lines.push(`  平均首 token ${detail.avgTtftMs != null ? `${detail.avgTtftMs}ms` : '--'} · 生成速度 ${detail.tokPerSec != null ? `${detail.tokPerSec} tok/s` : '--'}`);
+  lines.push(`  工具 ${detail.toolCalls} · 时长 ${dur(detail.durationMs)}`);
 }
 lines.push('');
 lines.push('侧栏面板：Kimi Code 桌面端侧栏底部的「用量监控」面板');

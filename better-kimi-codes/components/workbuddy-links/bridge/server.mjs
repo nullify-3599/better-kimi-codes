@@ -625,9 +625,200 @@ async function proxy(req, res, provider, targetPath, search) {
   }
 }
 
+const IMAGE_PROVIDERS = ['workbuddy-global', 'workbuddy-cn'];
+
+function imageErrorStatus(code) {
+  switch (code) {
+    case 'INVALID_ARGS':
+    case 'NO_ACCOUNT': return 400;
+    case 'AUTH': return 401;
+    case 'OUT_OF_CREDIT': return 402;
+    case 'RATE_LIMIT': return 429;
+    case 'NO_ROUTE': return 404;
+    default: return 502;
+  }
+}
+
+function imageErrorDoc(error) {
+  const code = String((error && error.code) || 'UPSTREAM');
+  const message = String((error && error.message) || error || 'image request failed');
+  return { error: { message, type: 'image', code } };
+}
+
+function imageRequestError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+async function imageProviderFor(requested, requestedModel, tag) {
+  const id = String(requested || '').trim();
+  if (id) {
+    if (!IMAGE_PROVIDERS.includes(id)) {
+      throw imageRequestError('INVALID_ARGS', `不支持的图片渠道 ${id}（支持：${IMAGE_PROVIDERS.join('、')}）`);
+    }
+    return id;
+  }
+  // 只给了 model 没给 provider 时，按该模型所属渠道推断（例如 hunyuan-image-alpha → workbuddy-cn）。
+  const model = String(requestedModel || '').trim();
+  if (model) {
+    for (const candidate of IMAGE_PROVIDERS) {
+      const p = providers[candidate];
+      if (!p || typeof p.mediaModels !== 'function') continue;
+      try {
+        const r = await p.mediaModels('');
+        if (r.models.some((m) => m.id === model && (!tag || m.tags.includes(tag)))) return candidate;
+      } catch { /* 尝试下一个渠道 */ }
+    }
+  }
+  for (const candidate of IMAGE_PROVIDERS) {
+    const p = providers[candidate];
+    if (!p) continue;
+    try {
+      const list = await p.accounts();
+      if (Array.isArray(list) && list.length > 0) return candidate;
+    } catch { /* 尝试下一个渠道 */ }
+  }
+  return IMAGE_PROVIDERS[0];
+}
+
+function imageDefaultsOf() {
+  const d = state.imageDefaults && typeof state.imageDefaults === 'object' ? state.imageDefaults : {};
+  return {
+    generate: typeof d.generate === 'string' ? d.generate : '',
+    edit: typeof d.edit === 'string' ? d.edit : '',
+  };
+}
+
+async function findImageModel(modelId) {
+  const wanted = String(modelId || '').trim();
+  if (!wanted) return null;
+  for (const candidate of IMAGE_PROVIDERS) {
+    const p = providers[candidate];
+    if (!p || typeof p.mediaModels !== 'function') continue;
+    try {
+      const r = await p.mediaModels('');
+      const hit = (Array.isArray(r.models) ? r.models : []).find((m) => m.id === wanted);
+      if (hit) return { providerId: candidate, model: hit };
+    } catch { /* 尝试下一个渠道 */ }
+  }
+  return null;
+}
+
+// 面板「生图」页保存的全局默认模型：请求未指定 model 时套用；失效或跨渠道时回退原逻辑。
+async function resolveImageModel(requestedModel, requestedProvider, tag) {
+  const explicit = String(requestedModel || '').trim();
+  if (explicit) return explicit;
+  const defaults = imageDefaultsOf();
+  const wanted = tag === 'image-to-image' ? defaults.edit : defaults.generate;
+  if (!wanted) return '';
+  const found = await findImageModel(wanted);
+  if (!found || !Array.isArray(found.model.tags) || !found.model.tags.includes(tag)) return '';
+  if (requestedProvider && found.providerId !== requestedProvider) return '';
+  return wanted;
+}
+
+async function handleImageGenerate(res, body) {
+  try {
+    const model = await resolveImageModel(body.model, body.provider, 'text-to-image');
+    const providerId = await imageProviderFor(body.provider, model, 'text-to-image');
+    const p = providers[providerId];
+    if (!p || typeof p.generateImage !== 'function') throw imageRequestError('INVALID_ARGS', `渠道 ${providerId} 不支持文生图`);
+    const r = await p.generateImage({ prompt: body.prompt, model: model || undefined, size: body.size, accountId: body.accountId || '' });
+    return json(res, 200, { ok: true, ...r });
+  } catch (error) {
+    log(`image generate failed: ${error?.message ?? error}`);
+    return json(res, imageErrorStatus(error?.code), imageErrorDoc(error));
+  }
+}
+
+async function handleImageEdit(res, body) {
+  try {
+    const model = await resolveImageModel(body.model, body.provider, 'image-to-image');
+    const providerId = await imageProviderFor(body.provider, model, 'image-to-image');
+    const p = providers[providerId];
+    if (!p || typeof p.editImage !== 'function') throw imageRequestError('INVALID_ARGS', `渠道 ${providerId} 不支持图片编辑`);
+    const r = await p.editImage({ prompt: body.prompt, model: model || undefined, size: body.size, image: body.image, accountId: body.accountId || '' });
+    return json(res, 200, { ok: true, ...r });
+  } catch (error) {
+    log(`image edit failed: ${error?.message ?? error}`);
+    return json(res, imageErrorStatus(error?.code), imageErrorDoc(error));
+  }
+}
+
+async function openaiImage(req, res, providerId, edit) {
+  if (!bearerOk(req)) return json(res, 401, { error: { message: 'unauthorized', type: 'auth_error' } });
+  if (!IMAGE_PROVIDERS.includes(providerId)) {
+    return json(res, 404, { error: { message: `渠道 ${providerId} 不支持图片接口（仅 ${IMAGE_PROVIDERS.join('、')}）`, type: 'invalid_request_error' } });
+  }
+  let body;
+  try {
+    body = JSON.parse((await readBody(req, 64 * 1024 * 1024)) || '{}');
+  } catch {
+    return json(res, 400, { error: { message: '请求体不是合法 JSON', type: 'invalid_request_error' } });
+  }
+  const p = providers[providerId];
+  try {
+    const tag = edit ? 'image-to-image' : 'text-to-image';
+    const model = await resolveImageModel(body.model, providerId, tag);
+    const r = edit
+      ? await p.editImage({ prompt: body.prompt, model: model || undefined, size: body.size, image: body.image, accountId: body.accountId || '' })
+      : await p.generateImage({ prompt: body.prompt, model: model || undefined, size: body.size, accountId: body.accountId || '' });
+    const item = {};
+    if (r.url) item.url = r.url;
+    if (r.b64) item.b64_json = r.b64;
+    return json(res, 200, {
+      created: r.created || Math.floor(Date.now() / 1000),
+      data: [item],
+      model: r.model,
+      ...(r.credit != null ? { usage: { credit: r.credit } } : {}),
+    });
+  } catch (error) {
+    log(`openai image ${edit ? 'edit' : 'generation'} failed: ${error?.message ?? error}`);
+    return json(res, imageErrorStatus(error?.code), imageErrorDoc(error));
+  }
+}
+
 async function api(req, res, pathname, url) {
   const method = req.method || 'GET';
   const body = method === 'POST' || method === 'PUT' ? JSON.parse((await readBody(req)) || '{}') : {};
+
+  if (method === 'GET' && pathname === '/api/images/models') {
+    const result = { ok: true, defaults: imageDefaultsOf(), providers: {} };
+    for (const id of IMAGE_PROVIDERS) {
+      const p = providers[id];
+      if (!p || typeof p.mediaModels !== 'function') continue;
+      try {
+        const r = await p.mediaModels(url.searchParams.get('accountId') || '');
+        result.providers[id] = { ok: true, accountId: r.accountId, models: r.models };
+      } catch (error) {
+        result.providers[id] = { ok: false, code: String(error?.code || 'UPSTREAM'), error: String(error?.message ?? error) };
+      }
+    }
+    return json(res, 200, result);
+  }
+  if (method === 'POST' && pathname === '/api/images/defaults') {
+    const next = imageDefaultsOf();
+    for (const [key, tag] of [['generate', 'text-to-image'], ['edit', 'image-to-image']]) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+      const value = String(body[key] || '').trim();
+      if (!value) { next[key] = ''; continue; }
+      const found = await findImageModel(value);
+      if (!found) {
+        return json(res, 400, imageErrorDoc(imageRequestError('INVALID_ARGS', `未知的媒体模型 ${value}`)));
+      }
+      if (!Array.isArray(found.model.tags) || !found.model.tags.includes(tag)) {
+        return json(res, 400, imageErrorDoc(imageRequestError('INVALID_ARGS', `模型 ${value} 不支持该操作（需要 ${tag}）`)));
+      }
+      next[key] = value;
+    }
+    state.imageDefaults = next;
+    saveState(state);
+    log(`image defaults saved: generate=${next.generate || '-'} edit=${next.edit || '-'}`);
+    return json(res, 200, { ok: true, defaults: next });
+  }
+  if (method === 'POST' && pathname === '/api/images/generate') return handleImageGenerate(res, body);
+  if (method === 'POST' && pathname === '/api/images/edit') return handleImageEdit(res, body);
 
   if (method === 'GET' && pathname === '/api/status') {
     const result = { bridge: { port: PORT, pid: process.pid, stateDir: STATE_DIR }, platforms: PLATFORMS, providers: {} };
@@ -961,7 +1152,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     const m = /^\/([a-z0-9][a-z0-9-]*)\/v1(\/.*)?$/.exec(pathname);
-    if (m && providers[m[1]]) return proxy(req, res, providers[m[1]], `/v1${m[2] || ''}`, url.search || '');
+    if (m && providers[m[1]]) {
+      const sub = m[2] || '';
+      if (req.method === 'POST' && sub === '/images/generations') return openaiImage(req, res, m[1], false);
+      if (req.method === 'POST' && sub === '/images/edits') return openaiImage(req, res, m[1], true);
+      return proxy(req, res, providers[m[1]], `/v1${sub}`, url.search || '');
+    }
 
     if (pathname.startsWith('/api/')) {
       if (originForbidden(req)) return json(res, 403, { error: 'forbidden origin' });

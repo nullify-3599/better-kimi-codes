@@ -13,7 +13,6 @@
     'usage-monitor': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 13.5V8.5"/><path d="M8 13.5V4"/><path d="M11.5 13.5V6.5"/></svg>',
     'workbuddy-links': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2l2.4-2.4"/><path d="M8.6 4.6l1-1a2.5 2.5 0 013.6 3.6l-1 1"/><path d="M7.4 11.4l-1 1a2.5 2.5 0 01-3.6-3.6l1-1"/></svg>',
     'preview-plus': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>',
-    'capability-viewer': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l5.5 3L8 8.2 2.5 5.2 8 2.2z"/><path d="M2.5 8.6l5.5 3 5.5-3"/><path d="M2.5 11.6l5.5 3 5.5-3"/></svg>',
   };
   const BKC_ICON_PATHS = {
     close: '<path d="M18 6 6 18M6 6l12 12"/>',

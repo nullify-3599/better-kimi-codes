@@ -968,3 +968,41 @@ html[data-color-scheme="dark"] #wkbl-panel-host {
   padding: 0;
   margin: 0;
 }
+
+/* ---------- 生图模型选择 ---------- */
+.wkbl-image { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.wkbl-image-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.wkbl-image-group { border-top: 1px solid var(--wkbl-border); padding-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.wkbl-image-group-title { font-size: 11px; color: var(--wkbl-text-2); font-weight: 500; }
+.wkbl-image-channel { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; font-size: 10.5px; color: var(--wkbl-text-3); }
+.wkbl-image-ch-state.bad { color: var(--wkbl-danger); }
+.wkbl-image-row {
+  all: unset; box-sizing: border-box; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 5px 8px; border-radius: 7px;
+  min-width: 0; font-size: 12px; color: var(--wkbl-text-2);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.wkbl-image-row:hover { background: var(--wkbl-fill-2); }
+.wkbl-image-row:focus-visible { outline: 1px solid var(--wkbl-accent); outline-offset: 1px; }
+.wkbl-image-row.on {
+  background: color-mix(in srgb, var(--wkbl-accent) 11%, transparent);
+  color: var(--wkbl-accent);
+}
+.wkbl-image-row.on .wkbl-image-name { color: var(--wkbl-accent); font-weight: 500; }
+.wkbl-image-row:disabled { opacity: 0.6; cursor: default; }
+.wkbl-image-name { flex: 1; min-width: 0; font-size: 12px; color: var(--wkbl-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wkbl-image-badge { flex: none; font-size: 10px; color: var(--wkbl-green); white-space: nowrap; }
+.wkbl-image-warn { font-size: 10.5px; color: var(--wkbl-orange); line-height: 1.4; }
+.wkbl-image-only {
+  margin-top: 4px; padding: 8px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--wkbl-orange) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wkbl-orange) 35%, transparent);
+  color: var(--wkbl-orange);
+  font-size: 12px; font-weight: 600; line-height: 1.4; text-align: center;
+}
+#wkbl-panel-host .wkbl-image-row { transition: none; }
+#wkbl-panel-host .wkbl-image-row.on,
+#wkbl-panel-host .wkbl-image-row.on .wkbl-image-name { color: var(--bkc-text); }
+#wkbl-panel-host .wkbl-image-row.on { background: color-mix(in srgb, var(--bkc-accent) 10%, transparent); }
+#wkbl-panel-host .wkbl-image-only { font-size: 13px; color: var(--wkbl-orange); }

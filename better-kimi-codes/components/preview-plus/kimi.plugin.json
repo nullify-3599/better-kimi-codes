@@ -1,6 +1,6 @@
 {
   "name": "preview-plus",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "增强预览：会话内文件引用荧光笔高亮，点击或右键打开；Office 文件在检测到本地 Office 时直接用 Office 打开，否则转 PDF 后原生预览。",
   "keywords": [
     "preview",

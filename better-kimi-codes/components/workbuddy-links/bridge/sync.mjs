@@ -13,6 +13,7 @@ export const PLATFORMS = [
   { id: 'trae', label: 'Trae', channels: ['trae-cn'] },
   { id: 'opencode', label: 'OpenCode', channels: ['opencode', 'opencode-go'] },
   { id: 'amd', label: 'AMD Token Factory', channels: ['amd'] },
+  { id: 'image', label: '生图', channels: ['image'] },
 ];
 
 export const PROVIDERS = [

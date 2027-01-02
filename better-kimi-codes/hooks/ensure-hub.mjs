@@ -15,14 +15,12 @@ const PORT = Number(process.env.BETTER_KIMI_CODES_PORT || 18930);
 const HEALTH = `http://127.0.0.1:${PORT}/healthz`;
 const USAGE_STATE = process.env.USAGE_MONITOR_STATE || path.join(KIMI_HOME, 'usage-monitor');
 const PREVIEW_STATE = process.env.PREVIEW_PLUS_STATE || path.join(KIMI_HOME, 'preview-plus');
-const CAPV_STATE = process.env.CAPABILITY_VIEWER_STATE || path.join(KIMI_HOME, 'capability-viewer');
 const CUSTOM_ENV = !!(
   process.env.KIMI_CODE_HOME
   || process.env.BETTER_KIMI_CODES_PORT
   || process.env.BETTER_KIMI_CODES_STATE
   || process.env.USAGE_MONITOR_STATE
   || process.env.PREVIEW_PLUS_STATE
-  || process.env.CAPABILITY_VIEWER_STATE
 );
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -148,7 +146,6 @@ try {
   try { payload = JSON.parse(raw); } catch { /* ignore */ }
   recordActive(USAGE_STATE, payload);
   recordActive(PREVIEW_STATE, payload);
-  recordActive(CAPV_STATE, payload);
   const kimiPid = findKimiPid();
   if (!(await alive())) {
     const how = await launch(kimiPid);

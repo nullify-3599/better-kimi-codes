@@ -507,33 +507,33 @@ html[data-color-scheme="dark"] {
 .bkc-empty { padding: 14px 8px; font-size: var(--bkc-fs-xs); color: var(--bkc-text-3); text-align: center; }
 
 /* 统一细滚动条 */
-#kcph-popover, #wkbl-panel-host, #pvpp-settings-host, #umon-panel-host, #umon-session-popover, #capv-popover,
-.wkbl-model-list, .capv-body, .capv-detail-body, .capv-kv .capv-v, .wkbl-menu, .wkbl-cacct-menu, .wkbl-ctx-menu {
+#kcph-popover, #wkbl-panel-host, #pvpp-settings-host, #umon-panel-host, #umon-session-popover,
+.wkbl-model-list, .wkbl-menu, .wkbl-cacct-menu, .wkbl-ctx-menu {
   scrollbar-width: thin;
   scrollbar-color: var(--bkc-scroll) transparent;
 }
 #kcph-popover::-webkit-scrollbar, #wkbl-panel-host::-webkit-scrollbar, #pvpp-settings-host::-webkit-scrollbar,
-#umon-panel-host::-webkit-scrollbar, #umon-session-popover::-webkit-scrollbar, #capv-popover::-webkit-scrollbar,
-.wkbl-model-list::-webkit-scrollbar, .capv-body::-webkit-scrollbar, .wkbl-menu::-webkit-scrollbar,
+#umon-panel-host::-webkit-scrollbar, #umon-session-popover::-webkit-scrollbar,
+.wkbl-model-list::-webkit-scrollbar, .wkbl-menu::-webkit-scrollbar,
 .wkbl-cacct-menu::-webkit-scrollbar, .wkbl-ctx-menu::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 #kcph-popover::-webkit-scrollbar-track, #wkbl-panel-host::-webkit-scrollbar-track, #pvpp-settings-host::-webkit-scrollbar-track,
-#umon-panel-host::-webkit-scrollbar-track, #umon-session-popover::-webkit-scrollbar-track, #capv-popover::-webkit-scrollbar-track,
-.wkbl-model-list::-webkit-scrollbar-track, .capv-body::-webkit-scrollbar-track, .wkbl-menu::-webkit-scrollbar-track,
+#umon-panel-host::-webkit-scrollbar-track, #umon-session-popover::-webkit-scrollbar-track,
+.wkbl-model-list::-webkit-scrollbar-track, .wkbl-menu::-webkit-scrollbar-track,
 .wkbl-cacct-menu::-webkit-scrollbar-track, .wkbl-ctx-menu::-webkit-scrollbar-track { background: transparent; }
 #kcph-popover::-webkit-scrollbar-thumb, #wkbl-panel-host::-webkit-scrollbar-thumb, #pvpp-settings-host::-webkit-scrollbar-thumb,
-#umon-panel-host::-webkit-scrollbar-thumb, #umon-session-popover::-webkit-scrollbar-thumb, #capv-popover::-webkit-scrollbar-thumb,
-.wkbl-model-list::-webkit-scrollbar-thumb, .capv-body::-webkit-scrollbar-thumb, .wkbl-menu::-webkit-scrollbar-thumb,
+#umon-panel-host::-webkit-scrollbar-thumb, #umon-session-popover::-webkit-scrollbar-thumb,
+.wkbl-model-list::-webkit-scrollbar-thumb, .wkbl-menu::-webkit-scrollbar-thumb,
 .wkbl-cacct-menu::-webkit-scrollbar-thumb, .wkbl-ctx-menu::-webkit-scrollbar-thumb {
   background: var(--bkc-scroll);
   border-radius: 3px;
 }
 #kcph-popover::-webkit-scrollbar-thumb:hover, #wkbl-panel-host::-webkit-scrollbar-thumb:hover,
 #pvpp-settings-host::-webkit-scrollbar-thumb:hover, #umon-panel-host::-webkit-scrollbar-thumb:hover,
-#umon-session-popover::-webkit-scrollbar-thumb:hover, #capv-popover::-webkit-scrollbar-thumb:hover,
-.wkbl-model-list::-webkit-scrollbar-thumb:hover, .capv-body::-webkit-scrollbar-thumb:hover {
+#umon-session-popover::-webkit-scrollbar-thumb:hover,
+.wkbl-model-list::-webkit-scrollbar-thumb:hover {
   background: var(--bkc-scroll-hover);
 }
 

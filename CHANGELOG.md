@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.2 (2027-01-02)
+
+- 平台聚合：修复 Trae 渠道会话「用到一半自己停住、还没有报错」与子代理调用反复报参数错误的问题——Trae agent-v3 上游流在输出中途断开（未收到 `turn_completion` / `done` / `chat_done`）、终止事件被截断、或全部 `tool_call` 都不在本会话工具清单内时，connector 的 `translateAgentV3Response()` 会把该轮静默收成 `finish_reason: stop`（不报错、无日志）；现在桥在 `trae.mjs` 的 `traeFetch` 出口按 SSE 事件检查原始上游流，这些情况补发 / 改发 `error` 事件（本轮报错可重试），并在 `bridge.log` 记录 `trae: …`。同时守卫把模型惯用的外来工具名映射回本会话工具（`Task` → `Agent`，工具名大小写不一致也归一），按会话提示的可用代理清单归一 `subagent_type`（`general-purpose` / `Explore` / `Plan` 等），并按请求体 `mcp_tool_list` 里 `Agent` 的输入 schema 归一参数：`query` → `prompt`、清掉 schema 外的多余参数（如 `response_language`）、字符串布尔转布尔值（此前该模型 131 次子代理调用全被 Kimi Code 参数校验拒绝）
+- 平台聚合：新增 WorkBuddy 图片生成能力——桥新增 `GET /api/images/models`、`POST /api/images/generate`、`POST /api/images/edit` 与 OpenAI 兼容的 `/<provider>/v1/images/generations|edits`（`workbuddy-cn` / `workbuddy-global`），复用 connector 的媒体模型目录与生图 / 改图客户端，按账号扣积分；插件清单注册 MCP 服务 `workbuddy-image`（`components/workbuddy-links/mcp/image-server.mjs`），向 agent 提供 `list_image_models` / `generate_image` / `edit_image`，生成的图片保存到 `~/Pictures/workbuddy-images` 并返回文件路径
+- 平台聚合：生图模型选择与「生图」页——面板平台下拉新增「生图」，按 WorkBuddy 国际 / 国内分组列出可用文生图与改图模型，点击即设置全局默认模型（保存在桥 `state.json` 的 `imageDefaults`，所有会话共用；另有 `POST /api/images/defaults` 保存）；MCP 工具 schema 的 `model` 参数从桥的媒体模型目录动态生成 enum（国际 `hy-image-3.5`；国内 `hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、无水印 `hunyuan-image-v3.0`），只传 `model` 不传 `provider` 时自动推断渠道；`generate_image` / `edit_image` 未指定 `model` 时套用面板保存的默认模型（失效或与显式 `provider` 不符时回退渠道默认），`list_image_models` 输出当前默认模型
+- 用量监控：删除「首 token / 生成速度（tok/s）/ 轮次·步数」统计——侧栏「用量监控」面板与「本会话」弹层不再展示这三项，命令行摘要同步精简；`lib/collect.mjs` 不再解析、汇总或输出对应字段（`turns`、`stepCount`、`ttftMs`、`streamMs`、`avgTtftMs`、`tokPerSec`、`speed`，以及按模型 / 按天的步数计数），同步更新组件与根 README、插件描述
+- 移除能力查看组件 `capability-viewer`（Kimi Code 官方已集成 Skills / MCP 查看）：删除组件代码、18934 服务、面板注入目录 `capv`、hook 状态记录、版本清单与文档说明；安装 / 卸载脚本会清理历史 `capv` 注入目录与 hub 状态中残留的组件记录
+- 版本：统一升至 `1.0.2`（根版本与 usage-monitor / workbuddy-links / preview-plus 三个组件版本）
+
 ## v1.0.1 (2026-12-31)
 
 - 平台聚合：免费模型额度用尽后，模型列表、模型选择浮层与输入框模型胶囊的 `FREE` 标记改为 `GONE`；鼠标悬停在该行时不再填充红色背景（恢复普通悬停底色）

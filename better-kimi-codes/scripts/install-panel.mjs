@@ -30,13 +30,9 @@ const COMPONENTS = [
     dir: 'preview-plus',
     files: ['loader.js', 'panel.js', 'panel.css'],
   },
-  {
-    id: 'capability-viewer',
-    prefix: 'capv',
-    dir: 'capability-viewer',
-    files: ['loader.js', 'panel.js', 'panel.css'],
-  },
 ];
+// 已移除组件的注入目录，安装 / 卸载时一并清理。
+const LEGACY_PREFIXES = ['capv'];
 
 const MARKS = [
   /\s*<script[^>]*>window\.__kcphComponents\s*=\s*\{[\s\S]*?\};?\s*<\/script>\r?\n?/g,
@@ -106,6 +102,7 @@ let html = fs.readFileSync(indexFile, 'utf8');
 if (args.uninstall) {
   fs.writeFileSync(indexFile, stripMarks(html));
   for (const comp of COMPONENTS) fs.rmSync(path.join(dist, comp.prefix), { recursive: true, force: true });
+  for (const prefix of LEGACY_PREFIXES) fs.rmSync(path.join(dist, prefix), { recursive: true, force: true });
   fs.rmSync(hubTarget, { recursive: true, force: true });
   if (fs.existsSync(overlayFile)) {
     const ohtml = fs.readFileSync(overlayFile, 'utf8');
@@ -126,6 +123,7 @@ const backupFile = path.join(dist, 'index.html.bak-kcph');
 if (!fs.existsSync(backupFile)) fs.copyFileSync(indexFile, backupFile);
 
 fs.rmSync(hubTarget, { recursive: true, force: true });
+for (const prefix of LEGACY_PREFIXES) fs.rmSync(path.join(dist, prefix), { recursive: true, force: true });
 fs.mkdirSync(hubTarget, { recursive: true });
 const hash = crypto.createHash('sha256');
 

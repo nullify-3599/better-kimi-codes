@@ -1,6 +1,6 @@
 {
   "name": "workbuddy-links",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "WorkBuddy（国内/国际）、Trae 国内、OpenCode / OpenCode Go / AMD Token Factory 模型通道：本地桥转发，独立登录，账号互不影响。Kimi Code 桌面端右侧「平台聚合」停靠面板按平台与渠道分组设置账号与模型，并展示各账号剩余积分、免费模型额度与 OpenCode Go 用量；本地 API：http://127.0.0.1:18931/<provider>/v1",
   "keywords": [
     "workbuddy",

@@ -1,9 +1,8 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "components": {
-    "usage-monitor": "1.0.1",
-    "workbuddy-links": "1.0.1",
-    "preview-plus": "1.0.1",
-    "capability-viewer": "1.0.1"
+    "usage-monitor": "1.0.2",
+    "workbuddy-links": "1.0.2",
+    "preview-plus": "1.0.2"
   }
 }

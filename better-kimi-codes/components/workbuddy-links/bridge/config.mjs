@@ -57,6 +57,10 @@ export function loadState() {
       }
     }
   }
+  if (typeof state.imageDefaults !== 'object' || state.imageDefaults === null || Array.isArray(state.imageDefaults)) state.imageDefaults = {};
+  for (const key of ['generate', 'edit']) {
+    if (typeof state.imageDefaults[key] !== 'string') state.imageDefaults[key] = '';
+  }
   if (typeof state.sessions !== 'object' || state.sessions === null) state.sessions = {};
   if (typeof state.pendingAccounts !== 'object' || state.pendingAccounts === null) state.pendingAccounts = { accounts: {}, at: 0 };
   if (typeof state.checkin !== 'object' || state.checkin === null) {

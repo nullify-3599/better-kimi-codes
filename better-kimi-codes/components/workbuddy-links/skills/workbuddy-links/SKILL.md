@@ -22,6 +22,16 @@ description: WorkBuddy（国内/国际）、Trae 国内与 OpenCode / OpenCode G
 node "$HOME/.kimi-code/plugins/managed/better-kimi-codes/components/workbuddy-links/bridge/status.mjs"
 ```
 
+图片生成（仅 WorkBuddy 国内 / 国际渠道）：
+
+- 当用户要求生成或修改图片时，使用本插件提供的 MCP 工具：
+  - `mcp__plugin-better-kimi-codes_workbuddy-image__list_image_models` — 查看可用的生图 / 改图媒体模型（不消耗积分）；
+  - `mcp__plugin-better-kimi-codes_workbuddy-image__generate_image` — 文生图（`prompt` 必填，可选 `provider`、`model`、`size`、`accountId`、`outDir`）；
+  - `mcp__plugin-better-kimi-codes_workbuddy-image__edit_image` — 改图 / 图生图（`prompt` + `images` 本地路径 / data URL / URL）。
+- 工具返回保存到本地的图片路径（默认 `~/Pictures/workbuddy-images`），可直接用文件读取工具查看或发给用户。
+- 生图可以选模型：`generate_image` / `edit_image` 的 `model` 参数（工具 schema 的 enum 会动态列出当前可用模型）。国际 `hy-image-3.5` 文生图 + 改图（实测约 3 积分/张）；国内 `hunyuan-image-alpha` 文生图、`hunyuan-image-v3.0` 无水印文生图（约 11 积分/张）、`hunyuan-image-alpha-edit` 改图。不传 model 时使用用户在平台聚合面板「生图」页设置的全局默认模型（未设置则用渠道默认）；只传 model 会自动推断渠道。生图使用当前选中的 WorkBuddy 账号并消耗其积分，实际消耗以工具返回的 `credit` 为准；调用前若不确定用户想用哪个渠道 / 模型，先说明再调用。
+- 工具不可用（例如插件刚更新还未重启 Kimi Code）时，可让用户按 Ctrl+R 或重启客户端；也可直接调用桥接口（`GET http://127.0.0.1:18931/api/images/models`、`POST /api/images/generate`、`POST /api/images/edit`，Bearer token 取自 `~/.kimi-code/workbuddy-links/state.json` 的 `token`）。
+
 约定：
 
 - 登录由用户在右侧面板中手动完成（WorkBuddy 登录；Trae 用「浏览器登录 / 无痕登录」走浏览器 OAuth，或在 IDE 登录后点「检测登录」采集 IDE 登录态；OpenCode / OpenCode Go / AMD 复用 `~/.local/share/opencode/auth.json` 的登录态，Key 过期时在面板点「更新密钥」粘贴新 Key，自动备份并写回 auth.json）。

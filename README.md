@@ -1,6 +1,6 @@
 # better-kimi-codes
 
-面向 **Kimi Code 桌面端** 的统一插件：把 **用量监控**、**平台聚合**、**增强预览**、**能力查看** 四个组件整合进同一个插件 `better-kimi-codes`，由本地管理服务 `127.0.0.1:18930` 统一托管、注入面板、启停组件与检查更新。
+面向 **Kimi Code 桌面端** 的统一插件：把 **用量监控**、**平台聚合**、**增强预览** 三个组件整合进同一个插件 `better-kimi-codes`，由本地管理服务 `127.0.0.1:18930` 统一托管、注入面板、启停组件与检查更新。
 
 所有服务只监听本机 `127.0.0.1`，数据保存在本机，不收集遥测，不上传文件。
 
@@ -30,10 +30,9 @@
 
 | 组件 | 功能 | 界面位置 | 本地端口 |
 | --- | --- | --- | --- |
-| **用量监控** `usage-monitor` | Token 用量统计、会话指标（缓存命中率、上下文占用、首 token、速度、轮次） | 左侧侧栏「用量监控」面板 + 会话顶部工具栏「本会话」按钮弹层 | `18932` |
-| **平台聚合** `workbuddy-links` | 接入 WorkBuddy（国内/国际）、Trae 国内、OpenCode / OpenCode Go、AMD Token Factory；多账号、积分、免费额度、自动签到、模型与上下文挡位、会话级账号切换（账号信号灯：绿=正常、黄=使用中、红=异常） | 统一管理面板内的侧板图标按钮展开右侧停靠面板 + 输入框账号胶囊 | `18931` |
+| **用量监控** `usage-monitor` | Token 用量统计、会话指标（缓存命中率、上下文占用） | 左侧侧栏「用量监控」面板 + 会话顶部工具栏「本会话」按钮弹层 | `18932` |
+| **平台聚合** `workbuddy-links` | 接入 WorkBuddy（国内/国际）、Trae 国内、OpenCode / OpenCode Go、AMD Token Factory；多账号、积分、免费额度、自动签到、模型与上下文挡位、会话级账号切换（账号信号灯：绿=正常、黄=使用中、红=异常）；WorkBuddy 文生图 / 改图（MCP 工具 + OpenAI 兼容图片接口），面板「生图」页可设置全局默认生图 / 改图模型 | 统一管理面板内的侧板图标按钮展开右侧停靠面板 + 输入框账号胶囊；图片工具由 agent 调用 | `18931` |
 | **增强预览** `preview-plus` | 替换客户端原生文件引用胶囊，启用扩展名的文件路径黄色荧光笔高亮；点击/右键调用 Kimi Code 原生预览；Office 文件本地打开或转 PDF 预览；Windows「打开方式」列表；显示文件位置；扩展名分组设置侧板 | 统一管理面板内的设置图标按钮展开右侧设置侧板；复用客户端原生预览标签 | `18933` |
-| **能力查看** `capability-viewer` | 只读查看已安装的 Skills 与 MCP 配置；Skills 支持查看 `SKILL.md` 原文；MCP 展示传输方式、命令/地址、环境变量与请求头键名（值隐藏） | 会话顶部工具栏「能力」按钮弹层 | `18934` |
 | **统一管理服务** `better-kimi-codes` | 注入面板、启停/重启组件、检查更新 | 会话顶部工具栏「better-kimi-codes」图标按钮弹层 | `18930` |
 
 ---
@@ -51,7 +50,7 @@ better-kimi-codes/                   # git 仓库根
 │   └── release.mjs                  # 版本号、CHANGELOG、commit、tag、push
 ├── showcase/                        # 本地演示素材（已 gitignore）
 └── better-kimi-codes/               # 统一插件本体（安装时复制到 ~/.kimi-code/plugins/managed/）
-    ├── kimi.plugin.json             # 插件清单（hooks / commands / skills / interface）
+    ├── kimi.plugin.json             # 插件清单（hooks / commands / skills / interface / mcpServers）
     ├── hooks/ensure-hub.mjs         # 会话事件时拉起管理服务并记录活动会话
     ├── panel/                       # 统一控制面板（会话顶部工具栏按钮 + 弹层）
     ├── scripts/
@@ -66,17 +65,13 @@ better-kimi-codes/                   # git 仓库根
         │   ├── bin/summary.mjs      # 命令行摘要
         │   └── README.md
         ├── workbuddy-links/         # 平台聚合（18931）
-        │   ├── bridge/              # 模型转发桥 + provider + 签到 + OAuth（含 opencode.mjs）
+        │   ├── bridge/              # 模型转发桥 + provider + 签到 + OAuth + 图片生成（含 opencode.mjs）
+        │   ├── mcp/image-server.mjs # 生图 / 改图 MCP 服务（WorkBuddy 媒体模型）
         │   ├── panel/               # 右侧停靠面板 + 输入框账号胶囊 + 模型浮层装饰
         │   └── README.md
-        ├── preview-plus/            # 增强预览（18933）
-        │   ├── bridge/              # 路径解析、Office 转换、打开方式、设置（含 assoc.ps1）
-        │   ├── panel/               # 高亮替换 + 设置侧板
-        │   └── README.md
-        └── capability-viewer/       # 能力查看（18934）
-            ├── lib/scan.mjs         # Skills / MCP 扫描（30s 缓存）
-            ├── server/server.mjs    # 只读 HTTP 服务
-            ├── panel/               # 会话顶部「能力」弹层
+        └── preview-plus/            # 增强预览（18933）
+            ├── bridge/              # 路径解析、Office 转换、打开方式、设置（含 assoc.ps1）
+            ├── panel/               # 高亮替换 + 设置侧板
             └── README.md
 ```
 
@@ -93,7 +88,7 @@ node scripts/install.mjs
 安装脚本执行：
 
 1. 清理旧版三个独立插件（`usage-monitor` / `workbuddy-links` / `preview-plus` 的托管副本、`installed.json` 注册与运行中的旧服务）；
-2. 复制 `better-kimi-codes/`（含 `components/` 下四个组件）到 `~/.kimi-code/plugins/managed/better-kimi-codes/`；
+2. 复制 `better-kimi-codes/`（含 `components/` 下三个组件）到 `~/.kimi-code/plugins/managed/better-kimi-codes/`；
 3. 在 `~/.kimi-code/plugins/installed.json` 中只注册 `better-kimi-codes`；
 4. 在 `better-kimi-codes/components/workbuddy-links` 下执行 `npm install --omit=dev --no-audit --no-fund`（失败时回退 `--legacy-peer-deps`）；
 5. 执行 `better-kimi-codes/scripts/install-panel.mjs`：把统一 loader 与各组件面板资源复制到 Kimi Code 的 `desktop-dist`，在 `index.html` 注入 `/kcph/loader.js`；
@@ -150,20 +145,21 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 ### 用量监控 — `better-kimi-codes/components/usage-monitor`
 
 - 读取 `~/.kimi-code/sessions` 下的本地会话日志（只读）。
-- 左侧侧栏「用量监控」面板：**总用量统计**，包含累计 Token、输入、输出、今日、会话数、首 token、生成速度、轮次/步数、近 7 天趋势；不包含缓存数据。
-- 会话顶部工具栏「本会话」图标按钮弹层：该会话总 Token、输入、输出、缓存命中率、上下文占用（带进度条）、首 token、速度、轮次/步数。
+- 左侧侧栏「用量监控」面板：**总用量统计**，包含累计 Token、输入、输出、今日、会话数、近 7 天趋势；不包含缓存数据。
+- 会话顶部工具栏「本会话」图标按钮弹层：该会话总 Token、输入、输出、缓存命中率、上下文占用（带进度条）。
 - 本地服务：`127.0.0.1:18932`（`GET /api/health`、`/api/summary`、`/api/sessions`、`/api/session/:id`）。
 - 详见：[components/usage-monitor/README.md](./better-kimi-codes/components/usage-monitor/README.md)
 
 ### 平台聚合 — `better-kimi-codes/components/workbuddy-links`
 
-- 六路 provider，面板按四个平台分组：
+- 六路模型 provider，面板按四个平台分组（另有「生图」页，用于设置默认文生图 / 改图模型）：
   - WorkBuddy：`workbuddy-cn`（国内）、`workbuddy-global`（国际）；
   - Trae：`trae-cn`（国内）；
   - OpenCode：`opencode`、`opencode-go`（OpenCode Go）；
   - AMD Token Factory：`amd`。
 - 右侧停靠面板（入口在统一管理面板的「平台聚合」卡片内，图标下方的 SVG 侧板图标按钮；与增强预览设置侧板互斥）：
   - 平台下拉菜单 + 平台内渠道子标签；
+  - 「生图」页（平台下拉选择「生图」）：按 WorkBuddy 国际 / 国内分组列出可用文生图与改图模型，点击即设为全局默认模型（保存在桥 `state.json` 的 `imageDefaults`），右侧刷新图标重新读取媒体模型目录，底部提示「只支持 WorkBuddy 渠道」；已保存的默认模型失效时提示将回退渠道默认模型；
   - 账号查看（登录状态、剩余积分；OpenCode Go 显示 5 小时 / 本周 / 本月用量进度；积分行右侧为刷新 SVG 图标按钮，读取中旋转）；账号信号灯：绿色=正常且不繁忙、黄色=有进行中的会话请求、红色=账号异常；
   - 免费模型额度：模型列表、会话模型选择浮层与输入框模型胶囊按当前账号的额度记录标注（额度用完的模型倍率标记显示 `GONE`、模型名为红色，悬停不填充红色背景，悬停提示显示已用百分比与重置时间）；会话模型选择浮层里的免额用尽标记只按当前会话实际使用的账号判断，不会被其它账号的用尽记录误标；
   - 今日签到状态（顶部日历 SVG 按钮：签到 / 签到中 / 已签到 / 签到失败）；
@@ -175,7 +171,10 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 - 输入框账号选择面板：按平台分组列出全部渠道与账号；信号灯 绿色=正常且不繁忙、黄色=有进行中的会话请求、红色=账号异常；仅当前选中账号蓝色高亮。
 - 账号与模型操作折叠区：「登录」为主按钮整行强调，其余操作（刷新令牌 / 刷新模型 / 同步到配置，Trae 另有浏览器登录 / 无痕登录 / 检测登录）两列等宽排列，奇数个时最后一项自动铺满整行。
 - Trae CN 渠道：agent-v3 请求统一以 `X-Harness: 0` 发送，避免上游对 `X-Harness: 1` 的主机 `exec_tools` 能力校验（`Trae code 8000001`）导致部分账号的 DeepSeek 模型请求失败。
+- Trae agent-v3 流守卫：上游流在输出中途结束（未收到 `turn_completion` / `done` / `chat_done`）、终止事件被截断、或全部 `tool_call` 都不在本会话工具清单内时，connector 本会静默收尾成 `stop`；桥改为补发 / 改发 `error` 事件（本轮报错可重试）并写 `bridge.log`。同时把模型惯用的 `Task` 工具名映射为本会话的 `Agent`，按会话可用代理类型清单归一 `subagent_type`，并按请求体 `mcp_tool_list` 里 `Agent` 的输入 schema 归一参数（`query` → `prompt`、清掉 schema 外的多余参数、字符串布尔转布尔值）。
 - 每日自动签到：桥启动后为 WorkBuddy 国内/国际与 Trae 国内全部账号签到；失败账号当天最多自动补试 3 次（间隔 10 / 30 分钟），状态写入 `state.json`。
+- 图片生成（MCP 工具）：`kimi.plugin.json` 注册 MCP 服务 `workbuddy-image`（`components/workbuddy-links/mcp/image-server.mjs`），向 agent 提供 `list_image_models` / `generate_image` / `edit_image`：复用 connector 的媒体模型目录（WorkBuddy 国内 `hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、无水印 `hunyuan-image-v3.0`；国际 `hy-image-3.5`），可通过 `model` 选择模型（工具 schema 动态列出可选值；不传时使用平台聚合面板「生图」页设置的全局默认模型，未设置则按渠道取默认；只传 model 时自动推断渠道），按当前选中账号消耗积分，返回保存到 `~/Pictures/workbuddy-images`（可用 `outDir` 指定）的图片文件路径。面板「生图」页按 WorkBuddy 国际 / 国内分组列出可用模型，点击即可设置全局默认生图 / 改图模型（保存在桥 `state.json` 的 `imageDefaults`）。
+- 桥的图片接口：`GET /api/images/models`（含 `defaults`）、`POST /api/images/defaults`、`POST /api/images/generate`、`POST /api/images/edit`（Bearer token）；以及 OpenAI 兼容的 `POST /workbuddy-cn/v1/images/generations|edits`、`POST /workbuddy-global/v1/images/generations|edits`（Bearer token 使用 config.toml 中对应 provider 的 api_key，改图 `image` 为 data URL 数组）。
 - 依赖：Node.js 22.19+ 或 24+；`dsh-connect-workbuddy@^5.43.3`、`dsh-connect-trae@^4.20.2`（见 `components/workbuddy-links/package.json`）。
 - 本地桥：`127.0.0.1:18931`；`/api/*` 需要本地随机 Bearer token。
 - 详见：[components/workbuddy-links/README.md](./better-kimi-codes/components/workbuddy-links/README.md)
@@ -191,16 +190,6 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 - 设置侧板：在统一管理面板的「增强预览」卡片内点击图标下方的滑块 SVG 图标按钮展开（与平台聚合侧板互斥）；顶部搜索框（按扩展名或分组名过滤并自动展开结果），下方 14 组下拉折叠菜单：「文档办公 / 图片设计 / 音视频」默认开启（共 60 个），其余默认关闭——前端代码（13）、Python（3）、脚本与 Shell（8）、后端语言（19）、配置与数据（13）、构建与工程（6）、压缩文件（9）、可执行与库（10）、数据文件（11）、字体文件（5）、3D 与 CAD（10）；展开后分组内提供「全选 / 全不选」，支持逐项勾选与「恢复默认」，修改自动保存（`extensionOverrides` 覆盖表）并立即重新高亮。
 - 本地桥：`127.0.0.1:18933`；`/api/*` 需要本地随机 Bearer token。
 - 详见：[components/preview-plus/README.md](./better-kimi-codes/components/preview-plus/README.md)
-
-### 能力查看 — `better-kimi-codes/components/capability-viewer`
-
-- 会话顶部工具栏「能力」图标按钮弹层：Skills / MCP 两个标签页，支持搜索，两个标签页都有 `全部 / 用户 / 项目 / 全局` 分类筛选。
-- Skills：用户 `~/.kimi-code/skills`；项目 `.kimi-code/skills`、`.agents/skills`；全局 `~/.agents/skills` 与 Kimi Code 内置 Skills（从客户端 `app.asar` 只读提取）。点击查看 `SKILL.md` 原文。
-- MCP：用户 `~/.kimi-code/mcp.json`；项目 `.mcp.json`、`.kimi-code/mcp.json`；全局为插件 `kimi.plugin.json` 的 `mcpServers`。展开查看传输方式、启动命令/地址、环境变量与请求头键名（值隐藏）、允许/禁用工具、配置文件路径。
-- 本地只读服务：`127.0.0.1:18934`（`GET /healthz`、`GET /api/capabilities`、`GET /api/skill`）。
-- 详见：[components/capability-viewer/README.md](./better-kimi-codes/components/capability-viewer/README.md)
-
----
 
 ## 性能开销分析
 
@@ -219,7 +208,6 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 | 用量监控桥空闲 CPU | 1.6–2% | **0.2%** |
 | 增强预览 MutationObserver 5 秒窗口记录数 | 55 次回调 / **2239 条**（其中 2231 条为 class 属性） | **6 次回调 / 6 条** |
 | 平台聚合桥内存 | 351–481 MB（运行 1.5 小时） | **160–202 MB**（重启后） |
-| 能力查看桥内存 / 扫描缓存 | 73 MB / TTL 4 秒 | **58 MB / TTL 30 秒** |
 | 统一管理 hub | 68 MB / 0.2% CPU | 68 MB / 0.2% CPU |
 | 增强预览桥 | 65 MB / 0% CPU | 65 MB / 0% CPU |
 
@@ -227,11 +215,10 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 
 | 组件 | 桥/服务侧 | 渲染进程侧 | 缓存策略 |
 | --- | --- | --- | --- |
-| **统一管理 hub** `18930` | `/api/status` 每次对 4 个组件各发一次本机健康检查（900ms 超时）；轮询间隔弹层关闭 6s、打开 3s | `tick` 每 1000ms 检查顶部按钮并更新弹层位置（关闭时仅 `getElementById`）；弹层内容按签名比对后才重建 `innerHTML` | 无（状态为实时数据） |
+| **统一管理 hub** `18930` | `/api/status` 每次对 3 个组件各发一次本机健康检查（900ms 超时）；轮询间隔弹层关闭 6s、打开 3s | `tick` 每 1000ms 检查顶部按钮并更新弹层位置（关闭时仅 `getElementById`）；弹层内容按签名比对后才重建 `innerHTML` | 无（状态为实时数据） |
 | **用量监控** `18932` | `wire.jsonl` 按字节偏移增量解析（4MB 分块、保留未完成行、处理 UTF-8 边界）；会话按 `state.json` + `wire.jsonl` 的 size/mtime 签名缓存；`/api/summary` 与 `/api/sessions` 共享快照，汇总按快照签名缓存；解析缓存只留必要字段并设 LRU（wire 64 / session 128） | 左侧面板可见或「本会话」弹层打开且页面可见时每 3s 刷新，否则 15s；`render()` 内容未变不写 DOM；`tick` 每 1000ms | 文件签名 + 汇总快照缓存 |
 | **平台聚合** `18931` | 模型转发桥（按需处理请求）；`/api/credits` 缓存 60s；签到调度每 5 分钟检查一次（按天执行、失败退避）；`watch-pid` 每 3s 检测客户端进程存活 | `MutationObserver` 只观察 `.composer` 与 `.model-pill`（每 1.5s 随 composer 重建重绑）；`composerTick` 1500ms（页面隐藏跳过）；`poll()` 10s（状态、积分、签到、会话账号）；账号标签 5 分钟 TTL、会话账号 8 秒 TTL | 积分 60s、账号列表 3s、解析结果按扩展名 60s |
 | **增强预览** `18933` | 只读路径解析；Office 转换按需触发；`watch-pid` 每 3s | `MutationObserver` 只观察 `childList + characterData`，回调先按 `.a-msg / .u-turn` 过滤；`childList` 新增节点在回调内同步替换（首帧前完成），仅 `characterData` 走 120ms 防抖；**不监听 class 属性** | 路径解析 15s、打开方式枚举 60s、扩展名设置持久化到 `state.json` |
-| **能力查看** `18934` | 扫描 Skills/MCP 目录（跳过 `node_modules`、`.git` 等，设目录上限）；`/api/capabilities` 按 cwd 缓存 30s；单次扫描约 65ms | 弹层打开时加载；头部按钮每 1500ms 检查一次 | 扫描结果按 cwd 缓存 30s |
 
 ### 3. 已实施的优化要点
 
@@ -239,7 +226,6 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 - **用量监控前端**：3 秒轮询改为仅在面板可见或弹层打开且页面可见时启用，否则降为 15 秒；侧栏 `render()` 增加内容比对，未变化不重写 `innerHTML`（此前每 3 秒重建一次侧栏 DOM，并触发其他插件的 MutationObserver）。
 - **增强预览 DOM 监听**：移除整页 `attributes: class` 监听。实测 Kimi Code 客户端自身在空闲/活跃时会以约 485 次/秒重写 `code.inline-code` 的同值 class 属性，旧监听把这些全部收进回调并触发 `markFileRefs`；同时把 `childList` / `characterData` 回调按 `.a-msg / .u-turn` 预过滤，非消息区域（侧栏、弹层等）的变更直接忽略。
 - **平台聚合**：把两个整页 MutationObserver 缩小到 `.composer` / `.model-pill` 容器；桥端 SSE 扫描改为单次切片处理行（避免大字符串反复 `slice`），非流式改写直接修改解析对象后再序列化，避免整对象展开复制。
-- **能力查看**：扫描缓存 TTL 4 秒 → 30 秒；头部按钮轮询 700ms → 1500ms。
 - **统一管理面板**：全局 tick 700ms → 1000ms，减少无意义的 `querySelector` 查询。
 
 ### 4. 已知残留开销与说明
@@ -248,7 +234,7 @@ Kimi Code 客户端更新会覆盖 `desktop-dist` 中的面板注入文件。更
 - **流式输出期间**：增强预览仍会收到 `characterData` 变更（经 120ms 防抖合并后才执行补标）；用量监控在对话进行中每 3 秒增量读取活跃会话新增字节（约 3–19ms/次）。
 - **平台聚合桥内存**：重启后约 160 MB，长时间运行并代理多次长上下文请求后 V8 堆仍会增长（实测约 200–300 MB）；当前已通过缩小监听范围、SSE 切片优化与避免整对象复制来降低峰值，但 Node 不会主动把已申请的堆内存归还系统。
 - **大文件冷启动**：用量监控桥首次启动需完整解析一次全部会话日志（本机 700 MB 数据约 0.6 秒），之后均为增量解析；冷解析使用 4 MB 分块读取，单文件堆内存约 9 MB。
-- **轮询频率汇总**：hub 状态 6s/3s、用量监控 3s/15s（自适应）、平台聚合 10s（积分 60s 缓存）、能力查看按需 + 30s 缓存、各组件 `watch-pid` 3s。页面不可见时用量监控与平台聚合的面板轮询会暂停或降频。
+- **轮询频率汇总**：hub 状态 6s/3s、用量监控 3s/15s（自适应）、平台聚合 10s（积分 60s 缓存）、各组件 `watch-pid` 3s。页面不可见时用量监控与平台聚合的面板轮询会暂停或降频。
 
 ### 5. 复测方法
 
@@ -274,19 +260,17 @@ DOM 变更采样可在 Kimi Code 渲染进程控制台（或临时注入脚本�
 | 用量监控 | `USAGE_MONITOR_PORT`，默认 `18932` | `~/.kimi-code/usage-monitor/`（只读 `~/.kimi-code/sessions`） |
 | 平台聚合 | `WORKBUDDY_LINKS_PORT`，默认 `18931` | `~/.kimi-code/workbuddy-links/`（`state.json`、`credentials/`、`logs/`、`backups/`） |
 | 增强预览 | `PREVIEW_PLUS_PORT`，默认 `18933` | `~/.kimi-code/preview-plus/`（`state.json`、`logs/`、`cache/office/`） |
-| 能力查看 | `CAPABILITY_VIEWER_PORT`，默认 `18934` | `~/.kimi-code/capability-viewer/`（`active.json`） |
 
 - 所有服务只监听 `127.0.0.1`。
 - 面板脚本中的端口与默认端口一致；修改端口环境变量时需要同步调整面板。
-- 数据根目录可用 `KIMI_CODE_HOME` 覆盖；各组件状态目录可用 `USAGE_MONITOR_STATE`、`WORKBUDDY_LINKS_STATE`、`PREVIEW_PLUS_STATE`、`CAPABILITY_VIEWER_STATE`、`BETTER_KIMI_CODES_STATE` 覆盖。
+- 数据根目录可用 `KIMI_CODE_HOME` 覆盖；各组件状态目录可用 `USAGE_MONITOR_STATE`、`WORKBUDDY_LINKS_STATE`、`PREVIEW_PLUS_STATE`、`BETTER_KIMI_CODES_STATE` 覆盖。
 
 ---
 
 ## 安全与隐私
 
 - 所有本地服务只绑定 `127.0.0.1`；`better-kimi-codes`、`workbuddy-links` 与 `preview-plus` 的 `/api/*` 需要本地随机 Bearer token，并拒绝非本机浏览器 `Origin`。
-- 用量监控与能力查看服务为只读 `GET` 接口，校验 `Host` 仅为本机回环地址。
-- 能力查看不返回 MCP 的 `env` / `headers` 值，只返回键名；启动参数与 URL 中的敏感字段会被替换为 `***`；`/api/skill` 只允许读取扫描结果中的 `SKILL.md`，拒绝任意路径读取。
+- 用量监控服务为只读 `GET` 接口，校验 `Host` 仅为本机回环地址。
 - 账号凭据（WorkBuddy / Trae 令牌）、状态、日志、Office 转换缓存只保存在本机 `~/.kimi-code/` 下，不写入本仓库；`.gitignore` 已排除 `node_modules/`、日志、状态与凭据目录。
 - 增强预览的 `open-external` 只接受存在的本地文件并拒绝可执行/脚本类扩展名；`open-with` 只接受服务端枚举到的打开方式，拒绝可执行/系统文件类型，并过滤脚本宿主类程序（`wscript/cscript/mshta/cmd/powershell` 等）。
 - 更新只从本仓库 `main` 分支下载，校验 `version.json` 与 `better-kimi-codes` 结构；更新前自动备份，失败时回滚。
@@ -299,7 +283,8 @@ DOM 变更采样可在 Kimi Code 渲染进程控制台（或临时注入脚本�
 - **已实测环境**：Windows 11 + Kimi Code 桌面端 + Node.js 24 + 本机 Microsoft Office。
 - **未实测内容**：macOS / Linux 客户端安装与更新流程、LibreOffice headless 转换、无 Office 机器上的 Office 转 PDF 分支、深色模式下部分自定义样式、流式输出时的增量高亮、模型选择浮层更新后的视觉效果（需完全重启客户端后确认）。
 - 面板依赖 Kimi Code 当前页面结构（`.chat-header .ch-toggles`、`.composer .model-pill`、原生 `panelApi` 等），客户端大版本更新后可能需要适配并重新注入。
-- 默认端口 `18930` / `18931` / `18932` / `18933` / `18934` 被占用时服务无法启动，请先释放端口。
+- 默认端口 `18930` / `18931` / `18932` / `18933` 被占用时服务无法启动，请先释放端口。
+- 平台聚合的图片生成仅支持 WorkBuddy 国内 / 国际渠道；未指定 `model` 时使用面板「生图」页设置的全局默认模型，未设置则按渠道取默认（国内 `hunyuan-image-alpha` / `hunyuan-image-alpha-edit`，国际 `hy-image-3.5`）。
 - 同一会话内访问过多个同名文件时，增强预览仍会弹出候选菜单（仅列出本会话内的匹配，按最近访问排序），无法保证自动选中唯一文件。
 - 更新检查与下载使用 Node 内置 `fetch`，默认不读取系统代理设置；网络受限时请开启代理 TUN 模式或手动更新。
 
@@ -331,6 +316,9 @@ node "$HOME/.kimi-code/plugins/managed/better-kimi-codes/hooks/ensure-hub.mjs"
 
 **模型选择面板布局不对 / 「最近使用」又出现了？**
 通常是 Kimi Code 更新后浮层窗口没有加载新的 `overlay-helper.js`。重新注入后完全退出并重启 Kimi Code。
+
+**Trae 会话回答到一半没有报错就停住，或子代理调用反复报参数错误？**
+桥的 agent-v3 流守卫会处理这类上游异常：流提前结束 / 终止事件被截断 / 全部工具调用不在清单内时补发 `error` 事件让本轮可重试；模型把 `Agent` 的 `prompt` 写成 `query`、带多余参数等也会在桥里归一到会话的工具 schema。更新到包含该修复的版本并重启平台聚合组件后重试；可查看 `~/.kimi-code/workbuddy-links/logs/bridge.log` 中的 `trae:` 行确认是否有「工具调用适配」或守卫报错记录。
 
 **Trae 报 `429 access_rejected`？**
 确认 `better-kimi-codes/components/workbuddy-links` 已安装 `dsh-connect-trae@^4.20.2`，然后重启平台聚合组件。若仍报错，可能是该 Trae 账号当前被上游限流，请在面板切换其它账号或稍后重试。

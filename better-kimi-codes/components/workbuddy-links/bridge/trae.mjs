@@ -196,6 +196,364 @@ function rewriteAgentV3Body(plaintext) {
   return { text: JSON.stringify(body), changed: true, fullLength: full.length, previewLength: preview.length };
 }
 
+// dsh-connect-trae 的 translateAgentV3Response() 在 agent-v3 上游流异常时仍会
+// 当作正常结束，既不报错也不记日志，Kimi Code 于是把这一轮记为 completed：
+// - 没收到 turn_completion / done / chat_done 就结束，或终止事件本身被截断，
+//   connector 按「已输出文本」合成 finish_reason=stop（回答到一半突然停住）；
+// - tool_call 的名字不在本会话工具清单里时，connector 取 name="" 后静默跳过，
+//   全部调用都被丢掉时最终也落到 stop。
+// 这里在 fetch 出口按 SSE 事件检查原始上游流：上述情况在流里补/改发一个 error
+// 事件（让 connector 走它已有的报错路径），并写一行桥日志。
+// 同一守卫还会把模型惯用的外来工具名（Task → Agent 等）与参数改写成本会话
+// Agent 工具的 schema，避免模型因参数名不匹配被 Kimi Code 校验反复拒绝。
+const AGENT_V3_TERMINAL_EVENTS = new Set(['turn_completion', 'done', 'chat_done']);
+
+function agentV3AllowedToolNames(head) {
+  const names = head?.mcp_tool_name?.client;
+  if (!Array.isArray(names)) return new Set();
+  return new Set(names.filter((name) => typeof name === 'string' && name.trim() !== '').map((name) => name.trim()));
+}
+
+// 有的模型按别的 harness 的工具名调用子代理（Claude Code 的 Task），参数与
+// 本会话的 Agent 兼容（description / prompt / subagent_type）。这里给出别名表
+// 与参数适配，避免这类调用被 connector 当作「不在清单内」丢掉。
+const AGENT_V3_TOOL_ALIASES = new Map([['task', 'Agent']]);
+const AGENT_V3_AGENT_TYPES_HEADING = 'Available agent types (pass via subagent_type)';
+const DEFAULT_AGENT_TYPES = new Set(['coder', 'explore', 'plan']);
+const DEFAULT_AGENT_PROPERTIES = new Set(['prompt', 'description', 'subagent_type', 'resume', 'run_in_background', 'model']);
+
+// 对齐 connector 的 unwrapToolCall：清单内名字、client_ 前缀（去掉后命中清单）、
+// run_mcp（内层 tool_name 由 connector 自己再拆，这里不代替它判定）；另加
+// 别名表与大小写归一。返回本会话可用名字，'' 表示无法对应。
+function resolveAgentV3ToolName(rawName, allowedNames) {
+  const name = String(rawName || '').trim();
+  if (name === '' || name.startsWith('__trae_client_tool_slot_')) return '';
+  if (allowedNames.has(name)) return name;
+  if (name === 'run_mcp') return name;
+  const bare = name.startsWith('client_') ? name.slice(7) : name;
+  if (bare !== name && allowedNames.has(bare)) return bare;
+  const lower = bare.toLowerCase();
+  const aliased = AGENT_V3_TOOL_ALIASES.get(lower);
+  if (aliased && allowedNames.has(aliased)) return aliased;
+  for (const allowed of allowedNames) if (allowed.toLowerCase() === lower) return allowed;
+  return '';
+}
+
+// 解密后的 agent-v3 请求体里，会话提示主要落在 render_context.variables 的
+// user_input / custom_agent_prompt 与 query 里；raw_rules 也带一份系统提示。
+function agentV3PromptText(head) {
+  const parts = [];
+  try {
+    const vars = typeof head?.render_context?.variables === 'string' ? JSON.parse(head.render_context.variables) : head?.render_context?.variables;
+    if (vars && typeof vars.user_input === 'string') parts.push(vars.user_input);
+    if (vars && typeof vars.custom_agent_prompt === 'string') parts.push(vars.custom_agent_prompt);
+  } catch { /* fall through to query / raw_rules */ }
+  if (typeof head?.query === 'string') {
+    try {
+      const list = JSON.parse(head.query);
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (item && item.type === 'text' && item.data && typeof item.data.content === 'string') parts.push(item.data.content);
+        }
+      }
+    } catch { /* no usable prompt */ }
+  }
+  if (Array.isArray(head?.raw_rules)) {
+    for (const rule of head.raw_rules) if (rule && typeof rule.content === 'string') parts.push(rule.content);
+  }
+  return parts.join('\n');
+}
+
+// 会话提示里的「Available agent types (pass via subagent_type):」清单。
+export function agentV3AvailableAgentTypes(head) {
+  const text = agentV3PromptText(head);
+  const out = new Set();
+  const at = text.indexOf(AGENT_V3_AGENT_TYPES_HEADING);
+  if (at === -1) return out;
+  const lines = text.slice(at).split(/\r?\n/);
+  for (let i = 1; i < lines.length && i < 60; i += 1) {
+    const m = /^[-*]\s*([A-Za-z0-9_-]+)\s*(?::|$)/.exec(lines[i].trim());
+    if (m) { out.add(m[1]); continue; }
+    if (out.size > 0) break;
+  }
+  return out;
+}
+
+// 解密后的 agent-v3 请求体里 mcp_tool_list 带着每个客户端工具的 input_schema，
+// 取某个工具声明过的参数名，用来清掉模型多传的参数（如 response_language）。
+export function agentV3ToolSchemaProperties(head, toolName) {
+  const servers = head?.mcp_tool_list;
+  if (!Array.isArray(servers)) return null;
+  for (const server of servers) {
+    const tools = server?.tools;
+    if (!Array.isArray(tools)) continue;
+    for (const tool of tools) {
+      if (!tool || tool.name !== toolName) continue;
+      let schema = tool.input_schema ?? tool.inputSchema;
+      if (typeof schema === 'string') {
+        try { schema = JSON.parse(schema); } catch { continue; }
+      }
+      const props = schema?.properties;
+      if (props && typeof props === 'object' && !Array.isArray(props)) return new Set(Object.keys(props));
+    }
+  }
+  return null;
+}
+
+// 子代理调用参数适配：
+// 1. 有的模型把 prompt 写成 query（并把 schema 外的 response_language 一起带上，
+//    run_in_background 写成字符串），逐项归一到 Agent 的 schema；
+// 2. Task→Agent 时把别的 harness 的 agent 类型叫法映射到本会话清单：
+//    Explore / Plan 等按大小写归一；general-purpose / general / default 落到
+//    coder。只动能完整认出的取值，流式分片里的半截值原样放行。
+function adaptAgentAliasArguments(record, agentTypes, agentProperties) {
+  const notes = [];
+  const allowedProps = agentProperties && agentProperties.size > 0 ? agentProperties : DEFAULT_AGENT_PROPERTIES;
+  for (const key of ['arguments', 'args']) {
+    if (!(key in record)) continue;
+    let args = record[key];
+    if (typeof args === 'string') {
+      if (args.trim() === '') continue;
+      try { args = JSON.parse(args); } catch { continue; }
+    }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
+    let changed = false;
+    if (typeof args.prompt !== 'string' || args.prompt.trim() === '') {
+      const query = args.query;
+      if (query !== undefined && query !== null && (typeof query !== 'string' || query !== '')) {
+        args.prompt = typeof query === 'string' ? query : JSON.stringify(query);
+        delete args.query;
+        changed = true;
+        notes.push('参数 query→prompt');
+      }
+    }
+    for (const prop of Object.keys(args)) {
+      if (allowedProps.has(prop)) continue;
+      delete args[prop];
+      changed = true;
+      notes.push(`移除多余参数 ${prop}`);
+    }
+    if (typeof args.run_in_background === 'string') {
+      const value = args.run_in_background.trim().toLowerCase();
+      if (value === 'true' || value === '1' || value === 'yes') {
+        args.run_in_background = true;
+        changed = true;
+        notes.push('参数 run_in_background→true');
+      } else if (value === 'false' || value === '0' || value === 'no' || value === '') {
+        args.run_in_background = false;
+        changed = true;
+        notes.push('参数 run_in_background→false');
+      } else {
+        delete args.run_in_background;
+        changed = true;
+        notes.push('移除无效参数 run_in_background');
+      }
+    }
+    if (typeof args.subagent_type === 'string') {
+      const original = args.subagent_type;
+      const wanted = original.trim().toLowerCase();
+      const canonical = [...agentTypes].find((type) => type.toLowerCase() === wanted);
+      if (canonical !== undefined) {
+        if (canonical !== original) {
+          args.subagent_type = canonical;
+          changed = true;
+          notes.push(`subagent_type ${original}→${canonical}`);
+        }
+      } else if (wanted === 'general-purpose' || wanted === 'general' || wanted === 'default') {
+        const coder = [...agentTypes].find((type) => type.toLowerCase() === 'coder') ?? [...agentTypes][0];
+        if (coder !== undefined) {
+          if (coder !== original) {
+            args.subagent_type = coder;
+            changed = true;
+            notes.push(`subagent_type ${original}→${coder}`);
+          }
+        } else {
+          delete args.subagent_type;
+          changed = true;
+          notes.push(`subagent_type ${original}→省略`);
+        }
+      }
+    }
+    if (changed) record[key] = args;
+  }
+  return notes;
+}
+
+function agentV3ErrorFrame(message) {
+  return `event: error\ndata: ${JSON.stringify({ message })}\n\n`;
+}
+
+export function guardAgentV3Stream(response, { log, model, allowedNames, availableAgentTypes, agentProperties }) {
+  const body = response && response.body;
+  if (!body) return response;
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const startedAt = Date.now();
+  const agentTypes = availableAgentTypes && availableAgentTypes.size > 0 ? availableAgentTypes : DEFAULT_AGENT_TYPES;
+  const agentProps = agentProperties && agentProperties.size > 0 ? agentProperties : DEFAULT_AGENT_PROPERTIES;
+  const aliasByCallId = new Map();
+  const seenAliasNotes = new Set();
+  const state = { events: 0, toolNames: [], allowedToolCalls: 0, terminal: false, error: false };
+
+  const blockText = (eventName, dataLines) => {
+    const lines = [];
+    if (eventName !== '') lines.push(`event: ${eventName}`);
+    for (const line of dataLines) lines.push(`data: ${line}`);
+    return `${lines.join('\n')}\n\n`;
+  };
+
+  // 判定一个完整 SSE 事件；返回写进流的文本（原事件，或替换它的 error 帧）。
+  const decide = (eventName, dataLines) => {
+    const data = dataLines.join('\n');
+    const raw = blockText(eventName, dataLines);
+    state.events += 1;
+    if (state.error || state.terminal) return raw;
+    if (eventName === 'error') {
+      state.error = true;
+      return raw;
+    }
+    if (eventName === '') {
+      try {
+        const record = JSON.parse(data);
+        if (record && typeof record === 'object' && (record.code !== undefined || record.error !== undefined)) state.error = true;
+      } catch { /* not an error record */ }
+      return raw;
+    }
+    if (AGENT_V3_TERMINAL_EVENTS.has(eventName)) {
+      let validTerminal = data.trim() === '';
+      if (!validTerminal) {
+        try {
+          const parsed = JSON.parse(data);
+          validTerminal = parsed !== null && typeof parsed === 'object';
+        } catch { validTerminal = false; }
+      }
+      if (!validTerminal) {
+        // 终止事件本身截断在半截：不能让它把 connector 带进「正常收尾」。
+        state.error = true;
+        const message = `Trae 上游流在终止事件 ${eventName} 处被截断（${state.events} 个事件，${Date.now() - startedAt}ms）。本轮未正常完成，可重试。`;
+        log(`trae: ${message} 模型 ${model}；已改发 error 事件，避免 connector 当作正常 stop`);
+        return agentV3ErrorFrame(message);
+      }
+      state.terminal = true;
+      if (state.toolNames.length > 0 && state.allowedToolCalls === 0) {
+        const shown = [...new Set(state.toolNames)].join(', ');
+        const message = `Trae 上游发出的工具调用都不在本会话的工具清单内（${shown}），本轮已中止，可重试或换模型。`;
+        log(`trae: ${message} 模型 ${model}；connector 本会静默丢弃并当作正常结束，已改发 error 事件`);
+        return agentV3ErrorFrame(message);
+      }
+      return raw;
+    }
+    if (eventName === 'tool_call') {
+      let record;
+      try { record = JSON.parse(data); } catch { record = null; } // malformed tool_call payload: connector 同样会忽略
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return raw;
+      const toolName = String((record.tool_name ?? record.name) ?? '').trim();
+      const id = String((record.toolcall_id ?? record.tool_call_id ?? record.toolCallId) ?? '').trim();
+      const notes = [];
+      let changed = false;
+      let resolved = '';
+      if (toolName !== '') {
+        resolved = resolveAgentV3ToolName(toolName, allowedNames);
+        if (resolved !== '' && resolved !== toolName) {
+          record.tool_name = resolved;
+          if ('name' in record) record.name = resolved;
+          changed = true;
+          notes.push(`${toolName}→${resolved}`);
+        }
+        if (id !== '' && resolved !== '') aliasByCallId.set(id, resolved);
+        if (resolved === 'Agent') {
+          const adapted = adaptAgentAliasArguments(record, agentTypes, agentProps);
+          if (adapted.length > 0) { notes.push(...adapted); changed = true; }
+        }
+        state.toolNames.push(toolName);
+        if (resolved !== '') state.allowedToolCalls += 1;
+      } else if (id !== '' && aliasByCallId.has(id)) {
+        resolved = aliasByCallId.get(id);
+        if (resolved === 'Agent') {
+          const adapted = adaptAgentAliasArguments(record, agentTypes, agentProps);
+          if (adapted.length > 0) { notes.push(...adapted); changed = true; }
+        }
+      }
+      const fresh = notes.filter((note) => !seenAliasNotes.has(note));
+      if (fresh.length > 0) {
+        for (const note of fresh) seenAliasNotes.add(note);
+        log(`trae: 工具调用适配 ${fresh.join('；')}（模型 ${model}）`);
+      }
+      if (changed) return blockText(eventName, [JSON.stringify(record)]);
+    }
+    return raw;
+  };
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const put = (text) => {
+        try { controller.enqueue(encoder.encode(text)); } catch { /* consumer closed */ }
+      };
+      let buffer = '';
+      let eventName = '';
+      let dataLines = [];
+      let sawSseField = false;
+      const dispatch = () => {
+        if (dataLines.length === 0) { eventName = ''; return; }
+        const name = eventName;
+        const lines = dataLines;
+        eventName = '';
+        dataLines = [];
+        put(decide(name, lines));
+      };
+      const pushLine = (line) => {
+        if (line === '') { dispatch(); return; }
+        if (line.startsWith(':')) return;
+        const colon = line.indexOf(':');
+        const field = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? '' : line.slice(colon + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+        if (field === 'event') { eventName = value; sawSseField = true; }
+        else if (field === 'data') { dataLines.push(value); sawSseField = true; }
+        else if (field === 'id' || field === 'retry') { /* ignore */ }
+        else if (!sawSseField && line.trim().startsWith('{')) dataLines.push(line.trim());
+      };
+      try {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) break;
+          buffer += decoder.decode(next.value, { stream: true });
+          for (;;) {
+            const newline = buffer.indexOf('\n');
+            if (newline === -1) break;
+            let line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            if (line.endsWith('\r')) line = line.slice(0, -1);
+            pushLine(line);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer !== '') pushLine(buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer);
+        dispatch();
+        if (!state.terminal && !state.error) {
+          const elapsed = Date.now() - startedAt;
+          const tools = state.toolNames.length > 0
+            ? `；途中出现 ${state.toolNames.length} 个工具调用（${[...new Set(state.toolNames)].join(', ')}）`
+            : '';
+          const message = `Trae 上游流在输出中途结束：未收到 turn_completion 终止事件（${state.events} 个事件，${elapsed}ms${tools}）。本轮未正常完成，可重试。`;
+          log(`trae: ${message} 模型 ${model}；已补发 error 事件，避免 connector 把它当作正常 stop`);
+          put(agentV3ErrorFrame(message));
+        }
+        try { controller.close(); } catch { /* already closed */ }
+      } catch (error) {
+        try { controller.error(error); } catch { /* already closed */ }
+      } finally {
+        try { reader.releaseLock(); } catch { /* released */ }
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
+  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 // dsh-connect-trae 默认用未隐藏窗口的 execFile 跑 tasklist，面板每 10 秒轮询
 // 积分时会弹出一个终端窗口。这里改为带 windowsHide 的等价探测。
 async function probeRunningTraeAppsHidden() {
@@ -243,6 +601,7 @@ export async function createTraeProvider({ stateDir, log }) {
   const extLogAt = new Map();
 
   async function traeFetch(url, init) {
+    let agentV3Guard = null;
     try {
       const target = String(url || '');
       if (init && target.includes('/api/agent/v3/create_agent_task')) {
@@ -260,6 +619,12 @@ export async function createTraeProvider({ stateDir, log }) {
           const head = JSON.parse(plaintext);
           const modelId = String(head?.config_name || head?.model_name || '');
           if (modelId) {
+            agentV3Guard = {
+              model: modelId,
+              allowedNames: agentV3AllowedToolNames(head),
+              availableAgentTypes: agentV3AvailableAgentTypes(head),
+              agentProperties: agentV3ToolSchemaProperties(head, 'Agent'),
+            };
             const rewritten = rewriteAgentV3Body(plaintext);
             if (rewritten.changed) {
               init = { ...init, body: encryptAgentV3Body(rewritten.text, pin, requestedAt) };
@@ -275,7 +640,11 @@ export async function createTraeProvider({ stateDir, log }) {
     } catch (error) {
       log(`trae: 超长请求字段改写失败，按原请求转发：${error?.message ?? error}`);
     }
-    return fetch(url, init);
+    const response = await fetch(url, init);
+    if (agentV3Guard !== null && response && response.ok) {
+      return guardAgentV3Stream(response, { log, ...agentV3Guard });
+    }
+    return response;
   }
 
   function traeAccountId(credential) {

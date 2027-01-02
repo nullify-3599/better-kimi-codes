@@ -51,14 +51,7 @@ export const COMPONENTS = [
     port: 18933,
     healthPath: '/healthz',
     entry: 'components/preview-plus/bridge/server.mjs',
-  },
-  {
-    id: 'capability-viewer',
-    name: '能力查看',
-    port: 18934,
-    healthPath: '/healthz',
-    entry: 'components/capability-viewer/server/server.mjs',
-  },
+  }
 ];
 
 export function ensureStateDir() {
@@ -75,6 +68,10 @@ export function loadState() {
     state.token = crypto.randomBytes(32).toString('base64url');
   }
   if (typeof state.components !== 'object' || state.components === null) state.components = {};
+  const known = new Set(COMPONENTS.map((comp) => comp.id));
+  for (const id of Object.keys(state.components)) {
+    if (!known.has(id)) delete state.components[id];
+  }
   for (const comp of COMPONENTS) {
     const rec = state.components[comp.id];
     if (!rec || typeof rec !== 'object') state.components[comp.id] = { enabled: true };
